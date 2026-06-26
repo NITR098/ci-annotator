@@ -1,0 +1,77 @@
+"""
+Pure (no-GUI) helpers for the CI Phase Annotator.
+
+Kept free of PySide6 / OpenCV so the data logic (segments <-> per-frame labels,
+CSV I/O, video listing) can be unit-tested on its own.
+"""
+from __future__ import annotations
+
+import csv
+from pathlib import Path
+
+# label name -> colour.  Order defines button order and hotkeys 1..9.
+LABELS = [
+    ("mastoidectomy",     "#1f77b4"),
+    ("cochleostomy",      "#2ca02c"),
+    ("sizing",            "#9467bd"),
+    ("insertion_loading", "#ff7f0e"),
+    ("insertion",         "#d62728"),
+    ("packing",           "#17becf"),
+    ("IDLE",              "#bcbd22"),
+    ("BLURRY",            "#8c564b"),
+    ("junk",              "#e377c2"),
+]
+LABEL_NAMES = [n for n, _ in LABELS]
+LABEL_COLOR = {n: c for n, c in LABELS}
+UNLABELED = "#e9edf0"                       # gray for not-yet-labeled frames
+
+VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
+ANNOT_DIRNAME = "annotations"
+
+
+def expand_segments(segments, nframes: int) -> list[str]:
+    """[[start, end, label], ...] -> per-frame label list (last segment wins)."""
+    arr = [""] * max(0, int(nframes))
+    for s, e, lab in segments:
+        for f in range(max(0, int(s)), min(len(arr), int(e) + 1)):
+            arr[f] = lab
+    return arr
+
+
+def load_segments(path) -> list[list]:
+    out: list[list] = []
+    path = Path(path)
+    if path.exists():
+        with path.open() as fh:
+            for row in csv.DictReader(fh):
+                out.append([int(row["start_frame"]), int(row["end_frame"]), row["label"]])
+    return sorted(out, key=lambda x: x[0])
+
+
+def save_segments(path, segments, fps: float) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["start_frame", "end_frame", "label", "start_s", "end_s"])
+        for s, e, lab in sorted(segments, key=lambda x: x[0]):
+            w.writerow([s, e, lab, round(s / fps, 3) if fps else 0, round(e / fps, 3) if fps else 0])
+
+
+def export_frames_csv(path, segments, nframes: int, fps: float):
+    path = Path(path)
+    arr = expand_segments(segments, nframes)
+    with path.open("w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["frame", "time_s", "label"])
+        for f, lab in enumerate(arr):
+            w.writerow([f, round(f / fps, 3) if fps else 0, lab])
+    return path
+
+
+def list_videos(folder) -> list[Path]:
+    folder = Path(folder)
+    if not folder.exists():
+        return []
+    return sorted(p for p in folder.glob("*")
+                  if p.suffix.lower() in VIDEO_EXTS and not p.name.startswith("._"))

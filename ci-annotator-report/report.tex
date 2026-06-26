@@ -1,0 +1,269 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{listings}
+\definecolor{citeal}{HTML}{1C7293}
+\definecolor{cidark}{HTML}{0E4A57}
+\definecolor{ciamber}{HTML}{E8833A}
+\definecolor{lgray}{HTML}{F2F5F6}
+\definecolor{gline}{HTML}{C7D3D8}
+\usepackage[colorlinks=true,linkcolor=citeal,urlcolor=citeal]{hyperref}
+\graphicspath{{figures/}}
+
+\captionsetup{font=small,labelfont={bf,color=cidark}}
+\setlist{nosep,leftmargin=1.4em}
+\lstset{basicstyle=\ttfamily\small,backgroundcolor=\color{lgray},frame=single,
+  rulecolor=\color{gline},breaklines=true,columns=fullflexible,
+  xleftmargin=6pt,framexleftmargin=6pt,aboveskip=6pt,belowskip=6pt}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+% ---------------- title ----------------
+\begin{center}
+  \includegraphics[width=2.1cm]{logo.png}\\[5pt]
+  {\LARGE\bfseries\color{cidark} CI Phase Annotator}\\[3pt]
+  {\large\color{citeal} Design \& Operation Report}\\[7pt]
+  Ehsan \quad\textbullet\quad \today
+\end{center}
+\vspace{2pt}
+{\color{gline}\hrule height 1pt}
+\vspace{10pt}
+
+\noindent
+\textbf{Summary.} The \emph{CI Phase Annotator} is a lightweight desktop
+application for labelling the surgical phases of cochlear-implant (CI) videos and
+exporting per-frame labels for machine learning. It is built with
+\textbf{PySide6 (Qt)} for the interface and \textbf{OpenCV} for video decoding.
+The annotator reads the standardized videos produced by the project's renaming
+tool, lets the user mark phase segments on a timeline, and writes CSV label
+files. This report documents how the application is designed and how it is used.
+
+% ---------------- 1 ----------------
+\section{Purpose and scope}
+There is no public phase-labelled dataset for cochlear implantation, so the
+labels must be created in house. This tool provides a fast, reproducible way to
+annotate the agreed phase taxonomy on the project's $\sim$30 high-frame-rate
+videos, supporting a two-rater (inter-rater) workflow. It targets
+\emph{temporal} (timeline) labelling of contiguous phase segments rather than
+bounding boxes.
+
+% ---------------- 2 ----------------
+\section{Environment and how to run}
+The application uses its own isolated Conda environment, separate from the
+\code{torch} training environment, so the GUI packages stay self-contained.
+
+\begin{lstlisting}[language=bash]
+conda create -n ci-annot python=3.11 -y
+conda activate ci-annot
+cd /Users/ehsan/Documents/Cohlear_Implant/ci-annotator
+pip install -r requirements.txt      # PySide6 + opencv-python
+python app.py
+\end{lstlisting}
+
+\noindent Dependencies: \code{PySide6} (Qt 6 GUI) and \code{opencv-python}
+(frame decoding). The app opens on
+\code{.../CL\_Data/videos/renamed\_videos} by default; the \textbf{Folder\ldots}
+button can point it at any directory.
+
+% ---------------- 3 ----------------
+\section{Architecture}
+The code is split into a GUI layer and a pure-logic layer so the data handling
+can be tested without a display (Figure~\ref{fig:arch}).
+
+\begin{itemize}
+  \item \code{app.py} -- the PySide6 GUI: the video view, label-button grid,
+  timeline widget, playback, and all user interaction.
+  \item \code{core.py} -- pure Python (no Qt/OpenCV): converts phase
+  \emph{segments} to per-frame labels, reads/writes the CSV files, and lists
+  videos. This module is unit-tested on its own.
+  \item \code{assets/} -- logos and images. \textbf{By design, assets live in
+  the same directory as the application} and are resolved relative to the script
+  location (\code{APP\_DIR = Path(\_\_file\_\_).resolve().parent}), so they load
+  regardless of the working directory from which the app is launched. Three
+  logos are used: the spiral \code{logo.png} as the application / window icon,
+  and the two corner logos --- Vanderbilt University (top-left) and the BAGL lab
+  (top-right) --- set via \code{LEFT\_LOGO} / \code{RIGHT\_LOGO}.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{architecture.png}
+  \caption{Module and data flow. \code{app.py} drives the GUI and calls
+  \code{core.py}; videos are read from \code{renamed\_videos/}; labels are
+  written under \code{annotations/}; the logo/images are loaded from
+  \code{assets/}.}
+  \label{fig:arch}
+\end{figure}
+
+% ---------------- 4 ----------------
+\section{The graphical interface}
+The window follows the agreed sketch (Figure~\ref{fig:gui}):
+
+\begin{itemize}
+  \item \textbf{Top bar} -- institution logos (Vanderbilt University top-left,
+  BAGL lab top-right), a \emph{videos} dropdown (started videos are marked
+  \textbullet), \textbf{$\blacktriangleleft$ vid / vid $\blacktriangleright$}
+  buttons, a \textbf{Folder\ldots} chooser, and a ``\textit{n/N} started''
+  progress indicator.
+  \item \textbf{Frame view (left)} -- the current frame, scaled to the pane,
+  with the video name, frame count and fps above it.
+  \item \textbf{Playback (below the view)} -- \textbf{$\blacktriangleleft$
+  frame}, \textbf{$\blacktriangleright$ Play}, \textbf{frame
+  $\blacktriangleright$}, a \emph{step} size, the current frame/time, and a
+  frame slider.
+  \item \textbf{Labeling (right)} -- a grid of phase-label buttons; the active
+  label is highlighted. Below it are \textbf{Mark start}, \textbf{Mark end} and
+  \textbf{Delete}, a live \textbf{statistics} panel, and the \textbf{Export}
+  buttons.
+  \item \textbf{Timeline (bottom)} -- a horizontal track where labelled spans
+  are drawn in each phase's colour and the remainder stays grey; a red playhead
+  shows the current position and the track is click-to-seek.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth]{gui_layout.png}
+  \caption{Annotated layout of the CI Phase Annotator interface, with the
+  institution logos in the top corners and the spiral mark as the window icon.}
+  \label{fig:gui}
+\end{figure}
+
+% ---------------- 5 ----------------
+\section{Annotation workflow}
+\begin{enumerate}[label=\arabic*.]
+  \item Pick a video from the \emph{videos} dropdown (or step with
+  $\blacktriangleleft$ vid / vid $\blacktriangleright$).
+  \item Select a phase with a label button or a number key \code{1}--\code{9}.
+  \item Scrub to where the phase begins and press \textbf{S} (\emph{Mark
+  start}); scrub to the end and press \textbf{E} (\emph{Mark end}). A coloured
+  segment is added to the timeline.
+  \item Repeat for each phase. Unlabelled frames stay grey; the statistics panel
+  shows the percentage labelled.
+  \item Annotations auto-save to \code{annotations/<video>.csv} as you work, so
+  sessions can be paused and resumed.
+\end{enumerate}
+
+\begin{table}[H]
+  \centering\small
+  \caption{Keyboard shortcuts.}
+  \begin{tabular}{@{}ll@{}}
+    \toprule
+    \textbf{Key} & \textbf{Action} \\ \midrule
+    \code{Space} & play / pause \\
+    \code{$\leftarrow$} / \code{$\rightarrow$} & step one frame \\
+    \code{Shift+$\leftarrow$/$\rightarrow$} & step ten frames \\
+    \code{1}--\code{9} & select phase label \\
+    \code{S} / \code{E} & mark segment start / end \\
+    \code{Del} / \code{Backspace} & delete the segment under the playhead \\
+    click timeline & seek to that position \\ \bottomrule
+  \end{tabular}
+\end{table}
+
+% ---------------- 6 ----------------
+\section{Phase taxonomy}
+The default labels follow the PI-agreed taxonomy and are configured in one place
+(the \code{LABELS} list in \code{core.py}), so names, colours and order can be
+edited without touching the GUI.
+
+\begin{table}[H]
+  \centering\small
+  \caption{Default phase labels.}
+  \begin{tabular}{@{}rll@{}}
+    \toprule
+    \textbf{\#} & \textbf{Label} & \textbf{Meaning} \\ \midrule
+    1 & \code{mastoidectomy} & drilling to expose the middle ear / facial recess \\
+    2 & \code{cochleostomy} & making the opening into the cochlea \\
+    3 & \code{sizing} & confirming the opening is large enough \\
+    4 & \code{insertion\_loading} & loading the array into the tool (no AR) \\
+    5 & \code{insertion} & inserting the array (tool tracking / AR) \\
+    6 & \code{packing} & sealing / packing the array (fascia) \\
+    7 & \code{IDLE} & no active operative instrument (transition) \\
+    8 & \code{BLURRY} & out-of-focus / motion-blurred frames \\
+    9 & \code{junk} & off-camera / non-operative frames \\ \bottomrule
+  \end{tabular}
+\end{table}
+
+% ---------------- 7 ----------------
+\section{Data model and file formats}
+The source of truth is a per-video list of \emph{segments}
+\code{[start\_frame, end\_frame, label]}, auto-saved as
+\code{annotations/<video>.csv}:
+
+\begin{lstlisting}
+start_frame,end_frame,label,start_s,end_s
+120,640,mastoidectomy,4.0,21.333
+980,1520,cochleostomy,32.667,50.667
+\end{lstlisting}
+
+\noindent \textbf{Export CSV (this video)} expands the segments to a per-frame
+table, ready for model training (empty \code{label} = unlabelled):
+
+\begin{lstlisting}
+frame,time_s,label
+0,0.0,
+1,0.033,
+...
+120,4.0,mastoidectomy
+\end{lstlisting}
+
+\noindent \textbf{Export CSV (all videos)} writes a single
+\code{all\_frames\_labels.csv} with an extra \code{video} column covering every
+video in the folder.
+
+% ---------------- 8 ----------------
+\section{Implementation notes}
+\begin{itemize}
+  \item \textbf{Frame display.} Frames are read with OpenCV
+  (\code{VideoCapture}), converted BGR\,$\rightarrow$\,RGB and shown as a
+  \code{QPixmap}; seeking uses \code{CAP\_PROP\_POS\_FRAMES} so any frame is
+  directly addressable.
+  \item \textbf{Timeline.} A custom \code{QWidget} paints each segment as a
+  coloured rectangle proportional to \code{[start,end]/nframes} over a grey
+  background, plus a playhead; mouse clicks map the x-position back to a frame
+  and seek.
+  \item \textbf{Playback.} A \code{QTimer} advances the frame by the chosen step
+  at an interval derived from the video's fps.
+  \item \textbf{Persistence.} Segments are written on every change and on video
+  switch / window close; started videos are marked in the dropdown so progress
+  is visible across sessions.
+  \item \textbf{Testability.} All non-GUI logic lives in \code{core.py} and is
+  covered by unit tests (segment$\leftrightarrow$per-frame expansion with
+  correct boundaries, CSV round-trip, video listing), which pass.
+  \item \textbf{Assets.} The logo and images are resolved relative to
+  \code{APP\_DIR}; the logo is also used as the window icon.
+\end{itemize}
+
+% ---------------- 9 ----------------
+\section{Limitations and future work}
+\begin{itemize}
+  \item Playback steps through decoded frames rather than real-time streaming;
+  large \emph{step} values keep it responsive on long clips.
+  \item Planned: drag-to-paint segments directly on the timeline; an undo stack;
+  an inter-rater merge/agreement ($\kappa$) view for the two-rater protocol; and,
+  for the \code{insertion} phase, tool-tracking annotation (bounding box / tip
+  keypoint) to support the AR sub-phase.
+\end{itemize}
+
+% ---------------- appendix ----------------
+\section*{Appendix: project layout}
+\begin{lstlisting}
+ci-annotator/
+  app.py            # PySide6 GUI
+  core.py           # pure logic (tested): segments <-> per-frame, CSV I/O
+  requirements.txt  # PySide6 + opencv-python
+  README.md
+  assets/
+    logo.png        # logo + images live next to the app
+  annotations/      # created at run time: <video>.csv, <video>_frames.csv
+\end{lstlisting}
+
+\end{document}
