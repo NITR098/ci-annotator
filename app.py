@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import csv
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import cv2
@@ -26,8 +27,8 @@ from PySide6.QtCore import Qt
 
 # ------------------------------------------------------------------ config
 from core import (LABELS, LABEL_NAMES, LABEL_COLOR, UNLABELED, VIDEO_EXTS,
-                  ANNOT_DIRNAME, expand_segments, load_segments, save_segments,
-                  export_frames_csv, list_videos)
+                  ANNOT_DIRNAME, LOG_DIRNAME, append_log, expand_segments,
+                  load_segments, save_segments, export_frames_csv, list_videos)
 
 # folder the app opens on by default (or use the Folder… button)
 VIDEO_DIR = Path("/Users/ehsan/Documents/Dataset/CL_Data/videos/renamed_videos")
@@ -41,8 +42,8 @@ def asset(name: str) -> Path:
     return ASSETS_DIR / name
 
 # corner logos shown in the top bar (swap the two values to switch sides)
-LEFT_LOGO = "Flat_Gold_Pinstripe_V_Black_Lockup.png"   # Vanderbilt University (top-left)
-RIGHT_LOGO = "BAGL_lab_logo.png"                        # BAGL lab (top-right)
+LEFT_LOGO = "vandy_logo.png"
+RIGHT_LOGO = "BAGL_lab_logo.png"
 
 
 # ----------------------------------------------------------- timeline widget
@@ -223,7 +224,14 @@ class Annotator(QtWidgets.QMainWindow):
         self.stats.setStyleSheet("font-family:monospace;font-size:11px;")
         self.stats.setAlignment(Qt.AlignTop)
         self.stats.setWordWrap(True)
-        right.addWidget(self.stats, 1)
+        right.addWidget(self.stats)
+        # action log (this video) — saved to logs/<video>.log
+        right.addWidget(QtWidgets.QLabel("log (this video):"))
+        self.log_view = QtWidgets.QPlainTextEdit()
+        self.log_view.setReadOnly(True)
+        self.log_view.setStyleSheet("font-family:monospace;font-size:10px;")
+        self.log_view.setMaximumBlockCount(2000)
+        right.addWidget(self.log_view, 1)
         self.export_btn = QtWidgets.QPushButton("Export CSV (this video)")
         self.export_all_btn = QtWidgets.QPushButton("Export CSV (all videos)")
         self.export_btn.clicked.connect(lambda: self.export_current())
@@ -274,6 +282,8 @@ class Annotator(QtWidgets.QMainWindow):
         self.videos = list_videos(self.video_dir)
         self.annot_dir = self.video_dir / ANNOT_DIRNAME
         self.annot_dir.mkdir(exist_ok=True) if self.videos else None
+        self.log_dir = self.video_dir / LOG_DIRNAME
+        self.log_dir.mkdir(exist_ok=True) if self.videos else None
         self.video_box.blockSignals(True)
         self.video_box.clear()
         for p in self.videos:
@@ -309,6 +319,8 @@ class Annotator(QtWidgets.QMainWindow):
         self.slider.setRange(0, max(0, self.nframes - 1))
         self.show_frame(0)
         self.refresh()
+        self._load_log_view(path)
+        self._log(f"open video: {path.name}  ({self.nframes} frames, {self.fps:.2f} fps)")
         self._loaded = True
 
     # ---------- frame display / playback ----------
@@ -355,11 +367,14 @@ class Annotator(QtWidgets.QMainWindow):
 
     # ---------- labeling ----------
     def set_active_label(self, idx):
+        changed = idx != self.active_idx
         self.active_idx = idx
         for i, b in enumerate(self.label_btns):
             b.setChecked(i == idx)
             b.setStyleSheet(self._btn_css(LABELS[i][1], i == idx))
         self.status.showMessage(f"Active label: {LABEL_NAMES[idx]}   (Mark start = S, Mark end = E)")
+        if changed:
+            self._log(f"active label -> {LABEL_NAMES[idx]}")
 
     def mark_start(self):
         if self.cap is None:
@@ -367,6 +382,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.pending = self.cur
         self.status.showMessage(f"Recording '{LABEL_NAMES[self.active_idx]}' from frame {self.cur} … press E at the end")
         self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
+        self._log(f"mark start @ frame {self.cur} ({self.cur / self.fps:.1f}s)  label={LABEL_NAMES[self.active_idx]}")
 
     def mark_end(self):
         if self.cap is None or self.pending is None:
@@ -378,13 +394,16 @@ class Annotator(QtWidgets.QMainWindow):
         self._save_segments()
         self.refresh()
         self.status.showMessage(f"Added {LABEL_NAMES[self.active_idx]}: {s}-{e}")
+        self._log(f"mark end -> {LABEL_NAMES[self.active_idx]}  {s}-{e}  ({s / self.fps:.1f}s-{e / self.fps:.1f}s)")
 
     def delete_at_playhead(self):
         hit = [seg for seg in self.segments if seg[0] <= self.cur <= seg[1]]
         if hit:
-            self.segments.remove(hit[-1])
+            seg = hit[-1]
+            self.segments.remove(seg)
             self._save_segments(); self.refresh()
             self.status.showMessage("Deleted segment under playhead.")
+            self._log(f"delete segment -> {seg[2]}  {seg[0]}-{seg[1]}")
 
     # ---------- derived data / stats ----------
     def frame_labels(self) -> list[str]:
@@ -431,6 +450,28 @@ class Annotator(QtWidgets.QMainWindow):
             return
         save_segments(self._segments_path(path), self.segments, self.fps)
 
+    # ---------- action log ----------
+    def _log_path(self, path: Path) -> Path:
+        return self.video_dir / LOG_DIRNAME / f"{path.stem}.log"
+
+    def _load_log_view(self, path: Path):
+        """Show the saved log for this video (so past sessions are visible too)."""
+        self.log_view.clear()
+        lp = self._log_path(path)
+        if lp.exists():
+            self.log_view.setPlainText(lp.read_text(encoding="utf-8").rstrip("\n"))
+            sb = self.log_view.verticalScrollBar()
+            sb.setValue(sb.maximum())
+
+    def _log(self, msg: str):
+        """Append a timestamped line to logs/<video>.log and the GUI panel."""
+        path = self.current_path()
+        if path is None:
+            return
+        line = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}"
+        append_log(self._log_path(path), line)
+        self.log_view.appendPlainText(line)
+
     # ---------- export ----------
     def export_current(self, out_path: Path | None = None):
         path = self.current_path()
@@ -439,6 +480,7 @@ class Annotator(QtWidgets.QMainWindow):
         out_path = Path(out_path) if out_path else self._segments_path(path).with_name(f"{path.stem}_frames.csv")
         export_frames_csv(out_path, self.segments, self.nframes, self.fps)
         self.status.showMessage(f"Exported per-frame CSV -> {out_path}")
+        self._log(f"export per-frame CSV -> {out_path.name}")
         return out_path
 
     def export_all(self):
@@ -460,6 +502,7 @@ class Annotator(QtWidgets.QMainWindow):
                     w.writerow([p.name, f, round(f / fps, 3), lab])
         QtWidgets.QMessageBox.information(self, "Export", f"Wrote {out}")
         self.status.showMessage(f"Exported all videos -> {out}")
+        self._log(f"export all-videos CSV -> {out.name}")
 
     def closeEvent(self, ev):
         self._save_segments()

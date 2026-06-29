@@ -27,6 +27,7 @@ UNLABELED = "#e9edf0"                       # gray for not-yet-labeled frames
 
 VIDEO_EXTS = {".mp4", ".mov", ".avi", ".mkv", ".m4v"}
 ANNOT_DIRNAME = "annotations"
+LOG_DIRNAME = "logs"
 
 
 def expand_segments(segments, nframes: int) -> list[str]:
@@ -67,6 +68,14 @@ def export_frames_csv(path, segments, nframes: int, fps: float):
         for f, lab in enumerate(arr):
             w.writerow([f, round(f / fps, 3) if fps else 0, lab])
     return path
+
+
+def append_log(path, line: str) -> None:
+    """Append one already-formatted line to a per-video action log (created on first write)."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as fh:
+        fh.write(line + "\n")
 
 
 def list_videos(folder) -> list[Path]:

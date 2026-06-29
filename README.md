@@ -10,8 +10,7 @@ are colored, the remaining is gray — plus live statistics and CSV export.
 
 ## 1. Create a fresh environment (one time)
 
-This app gets its **own** conda env (separate from `torch`) so the GUI packages
-stay isolated:
+This app gets its **own** conda env so the GUI packages stay isolated:
 
 ```bash
 conda create -n ci-annot python=3.11 -y
@@ -29,30 +28,6 @@ python app.py
 
 It opens on `…/CL_Data/videos/renamed_videos` by default. Use the **Folder…**
 button to point it anywhere else.
-
-### Logos & images
-
-All images live in **`assets/`**, next to `app.py`, and are resolved relative to
-the script location (`APP_DIR = Path(__file__).parent`), so they load no matter
-which directory you launch from. Three logo slots are used:
-
-| File | Where it appears |
-|------|------------------|
-| `assets/logo.png` | the **app / window icon** (the spiral mark) |
-| `assets/Flat_Gold_Pinstripe_V_Black_Lockup.png` | **top-left** (Vanderbilt University) |
-| `assets/BAGL_lab_logo.png` | **top-right** (BAGL lab) |
-
-The two corner logos are configured near the top of `app.py`:
-
-```python
-LEFT_LOGO  = "Flat_Gold_Pinstripe_V_Black_Lockup.png"   # top-left
-RIGHT_LOGO = "BAGL_lab_logo.png"                         # top-right
-```
-
-Swap those two values to switch sides, or point them at other PNGs (scaled to
-~40 px tall). On macOS the Dock icon only changes if the app is bundled; the
-window icon updates either way. (The leftover `logo_left.png` / `logo_right.png`
-placeholders are unused and can be deleted.)
 
 ## 3. How to annotate
 
@@ -96,6 +71,26 @@ LABELS = [
 | `annotations/<video>.csv` | segments: `start_frame, end_frame, label, start_s, end_s` (auto-saved) |
 | `<video>_frames.csv` | per-frame labels for one video (**Export CSV (this video)**) |
 | `all_frames_labels.csv` | per-frame labels for every video (**Export CSV (all videos)**) |
+| `logs/<video>.log` | timestamped action log (auto-saved): label changes, mark start/end, deletes, video opens, exports |
 
 Per-frame rows are `frame, time_s, label` (empty `label` = unlabeled), ready to
 feed a phase-recognition model.
+
+The **log (this video)** panel in the right column mirrors `logs/<video>.log` and
+reloads it when you reopen a video, so you can audit later whether anything was
+labeled wrong. Sample lines:
+
+```
+[2026-06-28 14:32:20] mark start @ frame 1200 (40.0s)  label=insertion
+[2026-06-28 14:32:28] mark end -> insertion  1200-1850  (40.0s-61.7s)
+[2026-06-28 14:33:01] delete segment -> insertion  1200-1850
+```
+
+## 6. Acknowledgment
+
+This tool was written by Ehsan Khodapanah Aghdam as part of the
+[Biomedical Image Analysis for Image-Guided Interventions Laboratory (BAGL)](https://my.vanderbilt.edu/bagl/),
+led by [Dr. Jack H. Noble](https://my.vanderbilt.edu/jacknoble/) at **Vanderbilt University**.
+
+For questions or feedback, reach out to the author at
+[ehsan.khodapanah.aghdam@vanderbilt.edu](mailto:ehsan.khodapanah.aghdam@vanderbilt.edu).
