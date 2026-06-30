@@ -32,7 +32,7 @@
   \includegraphics[width=2.1cm]{logo.png}\\[5pt]
   {\LARGE\bfseries\color{cidark} CI Phase Annotator}\\[3pt]
   {\large\color{citeal} Design \& Operation Report}\\[7pt]
-  Ehsan \quad\textbullet\quad \today
+  Ehsan Khodapanah Aghdam \quad\textbullet\quad Vanderbilt University \quad\textbullet\quad \today
 \end{center}
 \vspace{2pt}
 {\color{gline}\hrule height 1pt}
@@ -58,26 +58,25 @@ bounding boxes.
 
 % ---------------- 2 ----------------
 \section{Environment and how to run}
-The application uses its own isolated Conda environment, separate from the
-\code{torch} training environment, so the GUI packages stay self-contained.
+The application runs in its own Conda environment so the GUI packages stay
+self-contained.
 
 \begin{lstlisting}[language=bash]
 conda create -n ci-annot python=3.11 -y
 conda activate ci-annot
-cd /Users/ehsan/Documents/Cohlear_Implant/ci-annotator
+cd path/to/ci-annotator
 pip install -r requirements.txt      # PySide6 + opencv-python
 python app.py
 \end{lstlisting}
 
 \noindent Dependencies: \code{PySide6} (Qt 6 GUI) and \code{opencv-python}
-(frame decoding). The app opens on
-\code{.../CL\_Data/videos/renamed\_videos} by default; the \textbf{Folder\ldots}
-button can point it at any directory.
+(frame decoding). The app opens on the user's home folder by default; the
+\textbf{Folder\ldots} button can point it at any directory.
 
 % ---------------- 3 ----------------
 \section{Architecture}
 The code is split into a GUI layer and a pure-logic layer so the data handling
-can be tested without a display (Figure~\ref{fig:arch}).
+can be tested without a display.
 
 \begin{itemize}
   \item \code{app.py} -- the PySide6 GUI: the video view, label-button grid,
@@ -94,19 +93,9 @@ can be tested without a display (Figure~\ref{fig:arch}).
   (top-right) --- set via \code{LEFT\_LOGO} / \code{RIGHT\_LOGO}.
 \end{itemize}
 
-\begin{figure}[H]
-  \centering
-  \includegraphics[width=\linewidth]{architecture.png}
-  \caption{Module and data flow. \code{app.py} drives the GUI and calls
-  \code{core.py}; videos are read from \code{renamed\_videos/}; labels are
-  written under \code{annotations/}; the logo/images are loaded from
-  \code{assets/}.}
-  \label{fig:arch}
-\end{figure}
-
 % ---------------- 4 ----------------
 \section{The graphical interface}
-The window follows the agreed sketch (Figure~\ref{fig:gui}):
+The window follows the agreed sketch:
 
 \begin{itemize}
   \item \textbf{Top bar} -- institution logos (Vanderbilt University top-left,
@@ -122,8 +111,10 @@ The window follows the agreed sketch (Figure~\ref{fig:gui}):
   frame slider.
   \item \textbf{Labeling (right)} -- a grid of phase-label buttons; the active
   label is highlighted. Below it are \textbf{Mark start}, \textbf{Mark end} and
-  \textbf{Delete}, a live \textbf{statistics} panel, and the \textbf{Export}
-  buttons.
+  \textbf{Delete}; \textbf{annotator} and \textbf{note} fields whose values are
+  written into the phase CSV; a live \textbf{statistics} panel; a read-only
+  \textbf{log} panel that mirrors \code{logs/<video>.log}; and the
+  \textbf{Export} buttons.
   \item \textbf{Timeline (bottom)} -- a horizontal track where labelled spans
   are drawn in each phase's colour and the remainder stays grey; a red playhead
   shows the current position and the track is click-to-seek.
@@ -131,10 +122,12 @@ The window follows the agreed sketch (Figure~\ref{fig:gui}):
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=\linewidth]{gui_layout.png}
-  \caption{Annotated layout of the CI Phase Annotator interface, with the
-  institution logos in the top corners and the spiral mark as the window icon.}
-  \label{fig:gui}
+  \includegraphics[width=\linewidth]{app_screenshot.png}
+  \caption{The CI Phase Annotator at launch (standalone Windows build), before a
+  video folder is opened: the phase-label grid with \code{annotator} / \code{note}
+  fields on the right, the per-video \code{log} panel beneath them, and the phase
+  timeline along the bottom.}
+  \label{fig:screenshot}
 \end{figure}
 
 % ---------------- 5 ----------------
@@ -194,14 +187,15 @@ edited without touching the GUI.
 
 % ---------------- 7 ----------------
 \section{Data model and file formats}
-The source of truth is a per-video list of \emph{segments}
-\code{[start\_frame, end\_frame, label]}, auto-saved as
-\code{annotations/<video>.csv}:
+The source of truth is a per-video list of \emph{segments}, auto-saved as
+\code{annotations/<video>.csv} in a schema that records frame indices, the same
+boundaries in seconds, the source \code{fps}, and provenance (\code{annotator},
+\code{notes}):
 
 \begin{lstlisting}
-start_frame,end_frame,label,start_s,end_s
-120,640,mastoidectomy,4.0,21.333
-980,1520,cochleostomy,32.667,50.667
+video_id,subject,side,phase,start_frame,end_frame,start_sec,end_sec,fps,annotator,notes
+MUSC890_R_01,MUSC890,R,mastoidectomy,120,640,4.0,21.333,30.0,EK,
+MUSC890_R_01,MUSC890,R,cochleostomy,980,1520,32.667,50.667,30.0,EK,
 \end{lstlisting}
 
 \noindent \textbf{Export CSV (this video)} expands the segments to a per-frame
@@ -219,6 +213,11 @@ frame,time_s,label
 \code{all\_frames\_labels.csv} with an extra \code{video} column covering every
 video in the folder.
 
+\noindent Separately, every labelling action --- mark start/end, delete, label
+change, video open, and export --- is appended to a timestamped
+\code{logs/<video>.log} and mirrored in the GUI log panel, so a session can be
+audited after the fact.
+
 % ---------------- 8 ----------------
 \section{Implementation notes}
 \begin{itemize}
@@ -233,14 +232,30 @@ video in the folder.
   \item \textbf{Playback.} A \code{QTimer} advances the frame by the chosen step
   at an interval derived from the video's fps.
   \item \textbf{Persistence.} Segments are written on every change and on video
-  switch / window close; started videos are marked in the dropdown so progress
-  is visible across sessions.
+  switch / window close; every action is also appended to \code{logs/<video>.log};
+  started videos are marked in the dropdown so progress is visible across sessions.
   \item \textbf{Testability.} All non-GUI logic lives in \code{core.py} and is
   covered by unit tests (segment$\leftrightarrow$per-frame expansion with
   correct boundaries, CSV round-trip, video listing), which pass.
   \item \textbf{Assets.} The logo and images are resolved relative to
   \code{APP\_DIR}; the logo is also used as the window icon.
 \end{itemize}
+
+% ---------------- packaging ----------------
+\section{Packaging as a standalone executable}
+For lab members without a Python environment, the annotator can be built into a
+single Windows executable with PyInstaller. The build is declared in
+\code{ci\_annotator.spec} (one-file, windowed, with the \code{assets/} folder and
+a \code{logo.ico} icon bundled in); when frozen, the app loads its assets from the
+PyInstaller bundle rather than from \code{APP\_DIR}. One command produces it:
+
+\begin{lstlisting}[language=bash]
+pip install pyinstaller
+pyinstaller ci_annotator.spec      # -> dist/CI-Phase-Annotator.exe
+\end{lstlisting}
+
+\noindent The resulting \code{CI-Phase-Annotator.exe} launches the interface in
+Figure~\ref{fig:screenshot} with no Python install required.
 
 % ---------------- 9 ----------------
 \section{Limitations and future work}

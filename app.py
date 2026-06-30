@@ -31,11 +31,15 @@ from core import (LABELS, LABEL_NAMES, LABEL_COLOR, UNLABELED, VIDEO_EXTS,
                   load_segments, save_segments, export_frames_csv, list_videos)
 
 # folder the app opens on by default (or use the Folder… button)
-VIDEO_DIR = Path("/Users/ehsan/Documents/Dataset/CL_Data/videos/renamed_videos")
+VIDEO_DIR = Path.home()
 
 # Assets (logo + any images) live next to this script, so they are found no
-# matter where the app is launched from.
-APP_DIR = Path(__file__).resolve().parent
+# matter where the app is launched from. When frozen by PyInstaller they are
+# unpacked under sys._MEIPASS instead.
+if getattr(sys, "frozen", False):
+    APP_DIR = Path(sys._MEIPASS)
+else:
+    APP_DIR = Path(__file__).resolve().parent
 ASSETS_DIR = APP_DIR / "assets"
 
 def asset(name: str) -> Path:
@@ -77,7 +81,7 @@ class Timeline(QtWidgets.QWidget):
         # background (unlabeled)
         p.fillRect(0, 0, w, h, QtGui.QColor(UNLABELED))
         # segments
-        for s, e, lab in self.segments:
+        for s, e, lab, *_ in self.segments:
             x0, x1 = self._x(s, w), self._x(e + 1, w)
             p.fillRect(x0, 4, max(1, x1 - x0), h - 8, QtGui.QColor(LABEL_COLOR.get(lab, "#888888")))
         # pending start marker
@@ -220,6 +224,15 @@ class Annotator(QtWidgets.QMainWindow):
         self.b_del.clicked.connect(self.delete_at_playhead)
         seg.addWidget(self.b_start); seg.addWidget(self.b_end); seg.addWidget(self.b_del)
         right.addLayout(seg)
+        # provenance written into the phase CSV (annotator = whole file; note = next segment)
+        meta = QtWidgets.QFormLayout()
+        self.annotator_edit = QtWidgets.QLineEdit()
+        self.annotator_edit.setPlaceholderText("initials, e.g. EK")
+        self.note_edit = QtWidgets.QLineEdit()
+        self.note_edit.setPlaceholderText("note attached to the next Mark end")
+        meta.addRow("annotator:", self.annotator_edit)
+        meta.addRow("note:", self.note_edit)
+        right.addLayout(meta)
         self.stats = QtWidgets.QLabel("")
         self.stats.setStyleSheet("font-family:monospace;font-size:11px;")
         self.stats.setAlignment(Qt.AlignTop)
@@ -388,13 +401,16 @@ class Annotator(QtWidgets.QMainWindow):
         if self.cap is None or self.pending is None:
             self.status.showMessage("Press 'Mark start (S)' first."); return
         s, e = sorted((self.pending, self.cur))
-        self.segments.append([s, e, LABEL_NAMES[self.active_idx]])
+        note = self.note_edit.text().strip()
+        self.segments.append([s, e, LABEL_NAMES[self.active_idx], note])
         self.segments.sort(key=lambda x: x[0])
         self.pending = None
+        self.note_edit.clear()
         self._save_segments()
         self.refresh()
         self.status.showMessage(f"Added {LABEL_NAMES[self.active_idx]}: {s}-{e}")
-        self._log(f"mark end -> {LABEL_NAMES[self.active_idx]}  {s}-{e}  ({s / self.fps:.1f}s-{e / self.fps:.1f}s)")
+        self._log(f"mark end -> {LABEL_NAMES[self.active_idx]}  {s}-{e}  "
+                  f"({s / self.fps:.1f}s-{e / self.fps:.1f}s)" + (f"  note={note}" if note else ""))
 
     def delete_at_playhead(self):
         hit = [seg for seg in self.segments if seg[0] <= self.cur <= seg[1]]
@@ -413,7 +429,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
         # stats
         counts = {n: 0 for n in LABEL_NAMES}
-        for _s, _e, lab in self.segments:
+        for _s, _e, lab, *_ in self.segments:
             counts[lab] = counts.get(lab, 0) + (_e - _s + 1)
         labeled = sum(counts.values())
         pct = 100 * labeled / self.nframes if self.nframes else 0
@@ -444,11 +460,22 @@ class Annotator(QtWidgets.QMainWindow):
     def _load_segments(self, path: Path):
         return load_segments(self._segments_path(path))
 
+    @staticmethod
+    def _parse_name(stem: str):
+        """video_id, subject, side from a standardized '{subject}_{side}_{idx}' name."""
+        parts = stem.split("_")
+        subject = parts[0] if parts else stem
+        side = parts[1] if len(parts) >= 2 and parts[1] in ("L", "R") else ""
+        return stem, subject, side
+
     def _save_segments(self):
         path = self.current_path()
         if path is None:
             return
-        save_segments(self._segments_path(path), self.segments, self.fps)
+        video_id, subject, side = self._parse_name(path.stem)
+        save_segments(self._segments_path(path), self.segments, self.fps,
+                      video_id=video_id, subject=subject, side=side,
+                      annotator=self.annotator_edit.text().strip())
 
     # ---------- action log ----------
     def _log_path(self, path: Path) -> Path:

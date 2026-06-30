@@ -31,9 +31,9 @@ LOG_DIRNAME = "logs"
 
 
 def expand_segments(segments, nframes: int) -> list[str]:
-    """[[start, end, label], ...] -> per-frame label list (last segment wins)."""
+    """[[start, end, label, (note)], ...] -> per-frame label list (last segment wins)."""
     arr = [""] * max(0, int(nframes))
-    for s, e, lab in segments:
+    for s, e, lab, *_ in segments:
         for f in range(max(0, int(s)), min(len(arr), int(e) + 1)):
             arr[f] = lab
     return arr
@@ -45,18 +45,26 @@ def load_segments(path) -> list[list]:
     if path.exists():
         with path.open() as fh:
             for row in csv.DictReader(fh):
-                out.append([int(row["start_frame"]), int(row["end_frame"]), row["label"]])
+                lab = row.get("phase") or row.get("label", "")   # new schema | legacy
+                note = row.get("notes", "") or ""
+                out.append([int(row["start_frame"]), int(row["end_frame"]), lab, note])
     return sorted(out, key=lambda x: x[0])
 
 
-def save_segments(path, segments, fps: float) -> None:
+def save_segments(path, segments, fps: float, *, video_id: str = "", subject: str = "",
+                  side: str = "", annotator: str = "") -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(["start_frame", "end_frame", "label", "start_s", "end_s"])
-        for s, e, lab in sorted(segments, key=lambda x: x[0]):
-            w.writerow([s, e, lab, round(s / fps, 3) if fps else 0, round(e / fps, 3) if fps else 0])
+        w.writerow(["video_id", "subject", "side", "phase", "start_frame", "end_frame",
+                    "start_sec", "end_sec", "fps", "annotator", "notes"])
+        for seg in sorted(segments, key=lambda x: x[0]):
+            s, e, lab = seg[0], seg[1], seg[2]
+            note = seg[3] if len(seg) > 3 else ""
+            w.writerow([video_id, subject, side, lab, s, e,
+                        round(s / fps, 3) if fps else 0, round(e / fps, 3) if fps else 0,
+                        round(fps, 3) if fps else 0, annotator, note])
 
 
 def export_frames_csv(path, segments, nframes: int, fps: float):

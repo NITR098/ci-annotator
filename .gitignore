@@ -52,3 +52,10 @@ Thumbs.db
 *.lof
 *.lot
 *.tmp
+
+# ---- Distribution / packaging ----
+*egg
+dist/
+build/
+*.exe
+ci_annotator.spec

@@ -8,6 +8,8 @@ left with play / prev / next + a frame slider, a grid of phase-label buttons on
 the right (*labeling*), and a colored **timeline** at the bottom — labeled spans
 are colored, the remaining is gray — plus live statistics and CSV export.
 
+![The CI Phase Annotator interface (standalone Windows build)](assets/app_screenshot.png)
+
 ## 1. Create a fresh environment (one time)
 
 This app gets its **own** conda env so the GUI packages stay isolated:
@@ -68,7 +70,7 @@ LABELS = [
 
 | File | Contents |
 |------|----------|
-| `annotations/<video>.csv` | segments: `start_frame, end_frame, label, start_s, end_s` (auto-saved) |
+| `annotations/<video>.csv` | segments (auto-saved): `video_id, subject, side, phase, start_frame, end_frame, start_sec, end_sec, fps, annotator, notes` |
 | `<video>_frames.csv` | per-frame labels for one video (**Export CSV (this video)**) |
 | `all_frames_labels.csv` | per-frame labels for every video (**Export CSV (all videos)**) |
 | `logs/<video>.log` | timestamped action log (auto-saved): label changes, mark start/end, deletes, video opens, exports |
