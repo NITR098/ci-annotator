@@ -17,8 +17,8 @@ This app gets its **own** conda env so the GUI packages stay isolated:
 ```bash
 conda create -n ci-annot python=3.11 -y
 conda activate ci-annot
-cd /Users/ehsan/Documents/Cohlear_Implant/ci-annotator
-pip install -r requirements.txt          # PySide6 + opencv-python
+cd path/to/ci-annotator
+pip install -r requirements.txt
 ```
 
 ## 2. Run
@@ -28,8 +28,8 @@ conda activate ci-annot
 python app.py
 ```
 
-It opens on `…/CL_Data/videos/renamed_videos` by default. Use the **Folder…**
-button to point it anywhere else.
+It opens on your home folder by default. Use the **Folder…** button to choose
+your video folder.
 
 ## 3. How to annotate
 
