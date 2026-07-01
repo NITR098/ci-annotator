@@ -498,7 +498,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.view.setPixmap(pix)
         self.cur = i
         t = i / self.fps if self.fps else 0
-        self.frame_lbl.setText(f"{i} / {max(0, self.nframes-1)}   ({t:5.1f}s)")
+        self.frame_lbl.setText(f"{i} / {self.nframes}   ({t:5.1f}s)")   # index / total (matches stats)
         self.slider.blockSignals(True); self.slider.setValue(i); self.slider.blockSignals(False)
         self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
         self._update_banner()

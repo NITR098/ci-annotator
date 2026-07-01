@@ -59,4 +59,3 @@ dist/
 build/
 docs/
 *.exe
-ci_annotator.spec
