@@ -44,8 +44,10 @@ application for labelling the surgical phases of cochlear-implant (CI) videos an
 exporting per-frame labels for machine learning. It is built with
 \textbf{PySide6 (Qt)} for the interface and \textbf{OpenCV} for video decoding.
 The annotator reads the standardized videos produced by the project's renaming
-tool, lets the user mark phase segments on a timeline, and writes CSV label
-files. This report documents how the application is designed and how it is used.
+tool, lets the user mark phase segments on a timeline and adjust them by dragging,
+checks the phases for overlap, and writes CSV label files; a review mode replays a
+labelled video with a phase banner for quality control. This report documents how
+the application is designed and how it is used.
 
 % ---------------- 1 ----------------
 \section{Purpose and scope}
@@ -104,20 +106,25 @@ The window follows the agreed sketch:
   buttons, a \textbf{Folder\ldots} chooser, and a ``\textit{n/N} started''
   progress indicator.
   \item \textbf{Frame view (left)} -- the current frame, scaled to the pane,
-  with the video name, frame count and fps above it.
+  with the video name, frame count and fps above it. A colour-coded \emph{phase
+  banner} across the top of the frame names the phase at the playhead (or marks it
+  \emph{unlabelled}) as the video plays, for quality checking.
   \item \textbf{Playback (below the view)} -- \textbf{$\blacktriangleleft$
   frame}, \textbf{$\blacktriangleright$ Play}, \textbf{frame
-  $\blacktriangleright$}, a \emph{step} size, the current frame/time, and a
-  frame slider.
+  $\blacktriangleright$}, a \emph{step} size, a \emph{phase banner} toggle, the
+  current frame/time, and a frame slider.
   \item \textbf{Labeling (right)} -- a grid of phase-label buttons; the active
   label is highlighted. Below it are \textbf{Mark start}, \textbf{Mark end} and
   \textbf{Delete}; \textbf{annotator} and \textbf{note} fields whose values are
   written into the phase CSV; a live \textbf{statistics} panel; a read-only
-  \textbf{log} panel that mirrors \code{logs/<video>.log}; and the
-  \textbf{Export} buttons.
+  \textbf{log} panel that mirrors \code{logs/<video>.log}; the
+  \textbf{Export} buttons; and an \textbf{Open video + CSV (review)} button that
+  opens any video and labels file read-only for quality checking
+  (Section~\ref{sec:review}).
   \item \textbf{Timeline (bottom)} -- a horizontal track where labelled spans
   are drawn in each phase's colour and the remainder stays grey; a red playhead
-  shows the current position and the track is click-to-seek.
+  shows the current position. Clicking the track seeks; a segment's start and end
+  can be adjusted by dragging it (Section~\ref{sec:editing}).
 \end{itemize}
 
 \begin{figure}[H]
@@ -157,9 +164,49 @@ The window follows the agreed sketch:
     \code{1}--\code{9} & select phase label \\
     \code{S} / \code{E} & mark segment start / end \\
     \code{Del} / \code{Backspace} & delete the segment under the playhead \\
-    click timeline & seek to that position \\ \bottomrule
+    click timeline & seek to that position \\
+    drag segment edge / body & resize / move the phase span \\ \bottomrule
   \end{tabular}
 \end{table}
+
+% ---------------- editing / QC / review ----------------
+\section{Editing, quality checks, and review}
+\label{sec:editing}
+Beyond marking new segments, the tool can correct them, check them for overlaps,
+and replay them for review.
+
+\subsection{Adjusting segments on the timeline}
+A phase span can be corrected in place rather than deleted and re-marked. Near a
+segment's left or right edge the cursor becomes a resize handle, and dragging that
+edge moves the corresponding boundary (kept within the video and never crossing the
+segment's other edge); dragging the body of a segment shifts the whole span while
+keeping its length. A press only becomes a drag once the pointer moves a few pixels,
+so a plain click still seeks. Every edit snaps to whole frames, auto-saves to
+\code{annotations/<video>.csv}, and is recorded in the log. Dragging one span across
+another leaves the two overlapping; that is allowed and is flagged at export
+(Section~\ref{sec:overlap}).
+
+\subsection{Overlap check before export}
+\label{sec:overlap}
+Phase spans are allowed to overlap, which can happen while a boundary is being
+corrected. Before either export, the tool lists each overlapping pair (the two
+phases and the frames they share); if any overlap exists it asks whether to export
+anyway or cancel, so an unintended overlap is caught before the labels are used.
+The single-video export writes its report to that video's own
+\code{logs/<video>.log}. The all-videos export instead checks every video --- each
+at its own frame rate --- and writes one combined report to a folder-level
+\code{logs/\_export.log}, so no video's log is charged with another's overlaps.
+
+\subsection{Review mode}
+\label{sec:review}
+\textbf{Open video + CSV (review)} plays any video against any labels file for
+visual verification. The labels file may be the segment CSV or the per-frame CSV
+below; the tool detects which from its columns. Review mode is marked by a
+\code{[REVIEW]} prefix on the video-name line; while it is active, the phase banner
+reports the current phase as the video plays, but editing and export are disabled so
+the loaded labels cannot be altered. Selecting any video from the \emph{videos}
+dropdown (or opening a folder) leaves review mode and returns the tool to
+annotation.
 
 % ---------------- 6 ----------------
 \section{Phase taxonomy}
@@ -176,8 +223,8 @@ edited without touching the GUI.
     1 & \code{mastoidectomy} & drilling to expose the middle ear / facial recess \\
     2 & \code{cochleostomy} & making the opening into the cochlea \\
     3 & \code{sizing} & confirming the opening is large enough \\
-    4 & \code{insertion\_loading} & loading the array into the tool (no AR) \\
-    5 & \code{insertion} & inserting the array (tool tracking / AR) \\
+    4 & \code{insertion\_loading} & loading the array into the tool (no augmented-reality tracking) \\
+    5 & \code{insertion} & inserting the array (tool tracking / augmented reality, AR) \\
     6 & \code{packing} & sealing / packing the array (fascia) \\
     7 & \code{IDLE} & no active operative instrument (transition) \\
     8 & \code{BLURRY} & out-of-focus / motion-blurred frames \\
@@ -199,7 +246,8 @@ MUSC890_R_01,MUSC890,R,cochleostomy,980,1520,32.667,50.667,30.0,EK,
 \end{lstlisting}
 
 \noindent \textbf{Export CSV (this video)} expands the segments to a per-frame
-table, ready for model training (empty \code{label} = unlabelled):
+table \code{<video>\_frames.csv}, ready for model training. The \code{label} column
+holds the segment \code{phase} covering that frame (empty = unlabelled):
 
 \begin{lstlisting}
 frame,time_s,label
@@ -210,8 +258,10 @@ frame,time_s,label
 \end{lstlisting}
 
 \noindent \textbf{Export CSV (all videos)} writes a single
-\code{all\_frames\_labels.csv} with an extra \code{video} column covering every
-video in the folder.
+\code{all\_frames\_labels.csv} in the video folder, with an extra \code{video}
+column covering every video there. Both exports first run the overlap check of
+Section~\ref{sec:overlap}; review mode (Section~\ref{sec:review}) reads either the
+segment CSV or the per-frame CSV, detecting the schema from its columns.
 
 \noindent Separately, every labelling action --- mark start/end, delete, label
 change, video open, and export --- is appended to a timestamped
@@ -227,16 +277,35 @@ audited after the fact.
   directly addressable.
   \item \textbf{Timeline.} A custom \code{QWidget} paints each segment as a
   coloured rectangle proportional to \code{[start,end]/nframes} over a grey
-  background, plus a playhead; mouse clicks map the x-position back to a frame
-  and seek.
+  background, plus a playhead. A press is hit-tested against each segment's edges
+  and body: an edge begins a resize, and the body begins a move. Empty track seeks,
+  as does a press that never moves past a small threshold, mapping the x-position
+  back to a frame.
   \item \textbf{Playback.} A \code{QTimer} advances the frame by the chosen step
   at an interval derived from the video's fps.
   \item \textbf{Persistence.} Segments are written on every change and on video
-  switch / window close; every action is also appended to \code{logs/<video>.log};
-  started videos are marked in the dropdown so progress is visible across sessions.
+  switch or window close. Writes are keyed to the \emph{loaded} video, not the
+  current dropdown selection, so switching or closing never saves one video's
+  labels under another's name; a video left with no segments has its empty CSV
+  removed rather than kept. Every action is also appended to
+  \code{logs/<video>.log}, and started videos are marked in the dropdown so
+  progress is visible across sessions.
+  \item \textbf{Robustness.} A few safeguards protect the exported labels. CSV
+  files are read and written as UTF-8, so non-ASCII notes and file names survive a
+  round trip. A missing or non-finite frame rate falls back to 30\,fps instead of
+  writing \code{nan} into the \code{fps} and time columns of the CSVs above. A
+  frame that fails to decode leaves the position indicators unchanged, so a mark is
+  never taken against the wrong image, and playback stops at the true end of the
+  stream. A malformed row in an annotation CSV is skipped rather than aborting the
+  load, and the coverage statistics count each frame once so overlaps cannot push
+  the total past 100\%.
   \item \textbf{Testability.} All non-GUI logic lives in \code{core.py} and is
-  covered by unit tests (segment$\leftrightarrow$per-frame expansion with
-  correct boundaries, CSV round-trip, video listing), which pass.
+  covered by unit tests (segment$\leftrightarrow$per-frame expansion with correct
+  boundaries, CSV round-trip, video listing, overlap detection, and labels-CSV
+  schema detection). A separate headless harness drives the real widget off-screen
+  to exercise the interaction and persistence paths, including video switching,
+  drag edits, the overlap gate, the banner, and review mode, so these regressions
+  are caught without a display.
   \item \textbf{Assets.} The logo and images are resolved relative to
   \code{APP\_DIR}; the logo is also used as the window icon.
 \end{itemize}
@@ -262,10 +331,11 @@ Figure~\ref{fig:screenshot} with no Python install required.
 \begin{itemize}
   \item Playback steps through decoded frames rather than real-time streaming;
   large \emph{step} values keep it responsive on long clips.
-  \item Planned: drag-to-paint segments directly on the timeline; an undo stack;
-  an inter-rater merge/agreement ($\kappa$) view for the two-rater protocol; and,
-  for the \code{insertion} phase, tool-tracking annotation (bounding box / tip
-  keypoint) to support the AR sub-phase.
+  \item Overlapping spans are flagged at export rather than resolved
+  automatically; the annotator makes the final call.
+  \item Planned: an undo stack; an inter-rater merge/agreement ($\kappa$) view for
+  the two-rater protocol; and, for the \code{insertion} phase, tool-tracking
+  annotation (bounding box / tip keypoint) to support the AR sub-phase.
 \end{itemize}
 
 % ---------------- appendix ----------------
@@ -279,6 +349,8 @@ ci-annotator/
   assets/
     logo.png        # logo + images live next to the app
   annotations/      # created at run time: <video>.csv, <video>_frames.csv
+  logs/             # created at run time: <video>.log, _export.log
+  all_frames_labels.csv   # written by Export CSV (all videos)
 \end{lstlisting}
 
 \end{document}
