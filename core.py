@@ -31,7 +31,14 @@ LOG_DIRNAME = "logs"
 
 
 def expand_segments(segments, nframes: int) -> list[str]:
-    """[[start, end, label, (note)], ...] -> per-frame label list (last segment wins)."""
+    """[[start, end, label, (note)], ...] -> per-frame label list.
+
+    Segments are painted in the order given; on overlapping frames the segment
+    painted later overwrites earlier ones. Callers keep `segments` sorted by
+    start_frame, so in practice the later-*starting* segment wins an overlap (not
+    necessarily the most recently added). Overlap detection/resolution is left to
+    the caller.
+    """
     arr = [""] * max(0, int(nframes))
     for s, e, lab, *_ in segments:
         for f in range(max(0, int(s)), min(len(arr), int(e) + 1)):
@@ -43,11 +50,15 @@ def load_segments(path) -> list[list]:
     out: list[list] = []
     path = Path(path)
     if path.exists():
-        with path.open() as fh:
+        with path.open(newline="", encoding="utf-8") as fh:
             for row in csv.DictReader(fh):
                 lab = row.get("phase") or row.get("label", "")   # new schema | legacy
                 note = row.get("notes", "") or ""
-                out.append([int(row["start_frame"]), int(row["end_frame"]), lab, note])
+                try:
+                    s, e = int(row["start_frame"]), int(row["end_frame"])
+                except (KeyError, ValueError, TypeError):
+                    continue                                     # skip malformed rows
+                out.append([s, e, lab, note])
     return sorted(out, key=lambda x: x[0])
 
 
@@ -55,7 +66,7 @@ def save_segments(path, segments, fps: float, *, video_id: str = "", subject: st
                   side: str = "", annotator: str = "") -> None:
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", newline="") as fh:
+    with path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["video_id", "subject", "side", "phase", "start_frame", "end_frame",
                     "start_sec", "end_sec", "fps", "annotator", "notes"])
@@ -70,7 +81,7 @@ def save_segments(path, segments, fps: float, *, video_id: str = "", subject: st
 def export_frames_csv(path, segments, nframes: int, fps: float):
     path = Path(path)
     arr = expand_segments(segments, nframes)
-    with path.open("w", newline="") as fh:
+    with path.open("w", newline="", encoding="utf-8") as fh:
         w = csv.writer(fh)
         w.writerow(["frame", "time_s", "label"])
         for f, lab in enumerate(arr):
@@ -92,3 +103,61 @@ def list_videos(folder) -> list[Path]:
         return []
     return sorted(p for p in folder.glob("*")
                   if p.suffix.lower() in VIDEO_EXTS and not p.name.startswith("._"))
+
+
+def detect_overlaps(segments) -> list[tuple]:
+    """Pairs of segments whose inclusive [start, end] frame ranges intersect.
+
+    Returns [(i, j, label_i, label_j, ov_start, ov_end), ...] for i < j (indices into
+    `segments`), where ov_start..ov_end (inclusive) is the overlapping frame range.
+    """
+    out: list[tuple] = []
+    segs = list(segments)
+    for i in range(len(segs)):
+        s_i, e_i = int(segs[i][0]), int(segs[i][1])
+        for j in range(i + 1, len(segs)):
+            s_j, e_j = int(segs[j][0]), int(segs[j][1])
+            ov_s, ov_e = max(s_i, s_j), min(e_i, e_j)
+            if ov_s <= ov_e:
+                out.append((i, j, segs[i][2], segs[j][2], ov_s, ov_e))
+    return out
+
+
+def load_labels_csv(path) -> list[list]:
+    """Load a labels CSV for review, auto-detecting the schema:
+
+      * segments schema (has start_frame + end_frame) -> load_segments()
+      * per-frame schema (has frame + label|phase)     -> group consecutive equal,
+        non-empty labels into [start, end, label, ""] runs
+
+    Returns a segments list. Raises ValueError if neither schema is recognized.
+    """
+    path = Path(path)
+    with path.open(newline="", encoding="utf-8") as fh:
+        reader = csv.DictReader(fh)
+        cols = set(reader.fieldnames or [])
+        if {"start_frame", "end_frame"} <= cols:
+            return load_segments(path)
+        key = "label" if "label" in cols else ("phase" if "phase" in cols else None)
+        if "frame" in cols and key:
+            runs: list[list] = []
+            cur_lab, cur_start, last_f = None, None, None
+            for row in reader:
+                try:
+                    f = int(row["frame"])
+                except (KeyError, ValueError, TypeError):
+                    continue
+                lab = (row.get(key) or "").strip() or None
+                # close the current run on a label change OR a frame gap, so frames
+                # absent from a sparse/strided CSV are not swallowed into one span
+                if cur_lab is not None and (lab != cur_lab or f != last_f + 1):
+                    runs.append([cur_start, last_f, cur_lab, ""])
+                    cur_lab = None
+                if lab is not None and cur_lab is None:
+                    cur_lab, cur_start = lab, f
+                last_f = f
+            if cur_lab is not None:
+                runs.append([cur_start, last_f, cur_lab, ""])
+            return runs
+    raise ValueError(f"Unrecognized labels CSV schema in {path.name} (need start_frame/end_frame "
+                     f"or frame + label/phase)")

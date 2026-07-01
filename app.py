@@ -17,6 +17,7 @@ Run (see README for the conda env):
 from __future__ import annotations
 
 import csv
+import math
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -28,7 +29,8 @@ from PySide6.QtCore import Qt
 # ------------------------------------------------------------------ config
 from core import (LABELS, LABEL_NAMES, LABEL_COLOR, UNLABELED, VIDEO_EXTS,
                   ANNOT_DIRNAME, LOG_DIRNAME, append_log, expand_segments,
-                  load_segments, save_segments, export_frames_csv, list_videos)
+                  load_segments, save_segments, export_frames_csv, list_videos,
+                  detect_overlaps, load_labels_csv)
 
 # folder the app opens on by default (or use the Folder… button)
 VIDEO_DIR = Path.home()
@@ -50,19 +52,35 @@ LEFT_LOGO = "vandy_logo.png"
 RIGHT_LOGO = "BAGL_lab_logo.png"
 
 
+def _safe_fps(fps) -> float:
+    """Fall back to 30 fps when the container reports a missing (0) or non-finite (NaN) rate."""
+    return float(fps) if (fps and math.isfinite(fps) and fps > 0) else 30.0
+
+
 # ----------------------------------------------------------- timeline widget
 class Timeline(QtWidgets.QWidget):
-    """Horizontal track: colored segments over a gray (unlabeled) background."""
+    """Horizontal track: colored segments over a gray (unlabeled) background.
+
+    Segments can be edited by dragging: grab a segment's left/right edge to resize it,
+    or its body to move it. Clicking empty track seeks.
+    """
     seeked = QtCore.Signal(int)
+    edited = QtCore.Signal(str, int, int, int, int)   # label, old_s, old_e, new_s, new_e
+
+    EDGE_PX = 6                          # grab zone (px) around a segment's start/end
+    DRAG_THRESH = 3                      # min px of motion before a press becomes a drag (vs a click)
 
     def __init__(self):
         super().__init__()
         self.setMinimumHeight(54)
         self.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Fixed)
+        self.setMouseTracking(True)      # so hover can show resize / move cursors
         self.nframes = 1
         self.segments: list[list] = []   # [start, end, label]
         self.cur = 0
         self.pending = None              # pending segment start frame
+        self.editable = True             # False in review mode -> a press only seeks
+        self._press = None               # press/drag state; see mousePressEvent
 
     def set_state(self, nframes, segments, cur, pending):
         self.nframes = max(1, nframes)
@@ -73,6 +91,25 @@ class Timeline(QtWidgets.QWidget):
 
     def _x(self, frame, w):
         return int(frame / self.nframes * w)
+
+    def _frame_at(self, x):
+        return max(0, min(self.nframes - 1, int(x / max(1, self.width()) * self.nframes)))
+
+    def _hit(self, x):
+        """(index, mode) for the segment under x, or None. mode in {'L','R','move'};
+        the topmost (last-painted = largest start) segment wins."""
+        w = self.width()
+        for idx in reversed(range(len(self.segments))):
+            s, e = int(self.segments[idx][0]), int(self.segments[idx][1])
+            x0, x1 = self._x(s, w), self._x(e + 1, w)
+            if x0 - self.EDGE_PX <= x <= x1 + self.EDGE_PX:
+                if abs(x - x0) <= self.EDGE_PX:
+                    return idx, 'L'
+                if abs(x - x1) <= self.EDGE_PX:
+                    return idx, 'R'
+                if x0 <= x <= x1:
+                    return idx, 'move'
+        return None
 
     def paintEvent(self, _):
         p = QtGui.QPainter(self)
@@ -99,8 +136,55 @@ class Timeline(QtWidgets.QWidget):
         p.end()
 
     def mousePressEvent(self, ev):
-        f = int(ev.position().x() / max(1, self.width()) * self.nframes)
-        self.seeked.emit(max(0, min(self.nframes - 1, f)))
+        # Record the press; whether it becomes a drag (edit) or a click (seek) is
+        # decided by how far the mouse moves before release.
+        x = ev.position().x()
+        hit = self._hit(x) if self.editable else None
+        self._press = {"x": x, "hit": hit, "moved": False}
+        if hit is not None:
+            idx, mode = hit
+            seg = self.segments[idx]
+            self._press.update({"idx": idx, "mode": mode, "orig_s": int(seg[0]),
+                                "orig_e": int(seg[1]), "press_f": self._frame_at(x)})
+
+    def mouseMoveEvent(self, ev):
+        x = ev.position().x()
+        p = self._press
+        if p is None:                                # hover: hint the available action
+            hit = self._hit(x) if self.editable else None
+            if hit is None:
+                self.unsetCursor()
+            else:
+                self.setCursor(Qt.SizeHorCursor if hit[1] in ("L", "R") else Qt.OpenHandCursor)
+            return
+        if not p["moved"] and abs(x - p["x"]) <= self.DRAG_THRESH:
+            return                                   # still within click tolerance, not a drag
+        p["moved"] = True
+        if p["hit"] is None:
+            return                                   # dragging bare track -> resolve as a seek on release
+        seg = self.segments[p["idx"]]
+        f = self._frame_at(x)
+        if p["mode"] == "L":
+            seg[0] = min(f, seg[1])
+        elif p["mode"] == "R":
+            seg[1] = max(f, seg[0])
+        else:                                        # move, preserving length (capped to the video)
+            length = min(p["orig_e"] - p["orig_s"], self.nframes - 1)
+            new_s = max(0, min(self.nframes - 1 - length, p["orig_s"] + (f - p["press_f"])))
+            seg[0], seg[1] = new_s, new_s + length
+        self.update()
+
+    def mouseReleaseEvent(self, ev):
+        p, self._press = self._press, None
+        if p is None:
+            return
+        if not p["moved"] or p["hit"] is None:       # a plain click (or bare-track drag) -> seek
+            self.seeked.emit(self._frame_at(ev.position().x()))
+            return
+        seg = self.segments[p["idx"]]
+        new_s, new_e = int(seg[0]), int(seg[1])
+        if (new_s, new_e) != (p["orig_s"], p["orig_e"]):
+            self.edited.emit(seg[2], p["orig_s"], p["orig_e"], new_s, new_e)
 
 
 # --------------------------------------------------------------- main window
@@ -122,6 +206,9 @@ class Annotator(QtWidgets.QMainWindow):
         self.active_idx = 0
         self.pending = None
         self._loaded = False
+        self.exported = False        # has the current video's CSV been exported since its last change?
+        self.loaded_idx = -1         # index of the currently loaded video
+        self.review_mode = False     # read-only QC playback (video + arbitrary CSV)
         self._build_ui()
         self._shortcuts()
         self.timer = QtCore.QTimer(self)
@@ -146,6 +233,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.video_box = QtWidgets.QComboBox()
         self.video_box.setMinimumWidth(420)
         self.video_box.currentIndexChanged.connect(self.open_video)
+        self.video_box.activated.connect(self._on_video_activated)
         self.prev_vid = QtWidgets.QPushButton("◀ vid")
         self.next_vid = QtWidgets.QPushButton("vid ▶")
         self.prev_vid.clicked.connect(lambda: self._step_video(-1))
@@ -175,6 +263,10 @@ class Annotator(QtWidgets.QMainWindow):
         self.view.setMinimumSize(640, 380)
         self.view.setStyleSheet("background:#10242b;color:#ccd;border:1px solid #b8c4ca;")
         self.view.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
+        # QC phase banner overlaid on the top of the video (shows the phase at the playhead)
+        self.banner = QtWidgets.QLabel(self.view)
+        self.banner.setAlignment(Qt.AlignCenter)
+        self.banner.hide()
         # playback controls
         ctr = QtWidgets.QHBoxLayout()
         self.b_prev = QtWidgets.QPushButton("◀ frame")
@@ -185,14 +277,15 @@ class Annotator(QtWidgets.QMainWindow):
         self.b_play.clicked.connect(self.toggle_play)
         self.step_box = QtWidgets.QSpinBox(); self.step_box.setRange(1, 60); self.step_box.setValue(5)
         self.step_box.setPrefix("step ")
+        self.banner_chk = QtWidgets.QCheckBox("phase banner"); self.banner_chk.setChecked(True)
+        self.banner_chk.toggled.connect(self._toggle_banner)
         ctr.addWidget(self.b_prev); ctr.addWidget(self.b_play); ctr.addWidget(self.b_next)
-        ctr.addWidget(self.step_box); ctr.addStretch(1)
+        ctr.addWidget(self.step_box); ctr.addWidget(self.banner_chk); ctr.addStretch(1)
         self.frame_lbl = QtWidgets.QLabel("0 / 0")
         ctr.addWidget(self.frame_lbl)
         # frame slider
         self.slider = QtWidgets.QSlider(Qt.Horizontal)
-        self.slider.sliderMoved.connect(self.seek)
-        self.slider.valueChanged.connect(self.seek)
+        self.slider.valueChanged.connect(self.seek)   # covers drag + keyboard + wheel (no double-decode)
         left.addWidget(self.name_lbl)
         left.addWidget(self.view, 1)
         left.addLayout(ctr)
@@ -251,6 +344,10 @@ class Annotator(QtWidgets.QMainWindow):
         self.export_all_btn.clicked.connect(self.export_all)
         right.addWidget(self.export_btn)
         right.addWidget(self.export_all_btn)
+        # QC: open any video + any labels CSV read-only, just to watch with the banner
+        self.review_btn = QtWidgets.QPushButton("Open video + CSV (review)…")
+        self.review_btn.clicked.connect(self._choose_review)
+        right.addWidget(self.review_btn)
         mid.addLayout(right, 1)
         root.addLayout(mid, 1)
 
@@ -258,6 +355,8 @@ class Annotator(QtWidgets.QMainWindow):
         root.addWidget(QtWidgets.QLabel("phase annotations (colored = labeled, gray = remaining):"))
         self.timeline = Timeline()
         self.timeline.seeked.connect(self.seek)
+        self.timeline.edited.connect(self._on_segment_edited)
+        self.timeline.setFixedHeight(48)   # tall enough to grab segment edges for dragging
         root.addWidget(self.timeline)
         self.status = self.statusBar()
         self.set_active_label(0)
@@ -270,7 +369,7 @@ class Annotator(QtWidgets.QMainWindow):
     def _shortcuts(self):
         def sc(key, fn):
             s = QtGui.QShortcut(QtGui.QKeySequence(key), self)
-            s.activated.connect(fn)
+            s.activated.connect(lambda fn=fn: self._fire_shortcut(fn))
             return s
         sc(Qt.Key_Space, self.toggle_play)
         sc(Qt.Key_Left, lambda: self.seek(self.cur - 1))
@@ -284,6 +383,13 @@ class Annotator(QtWidgets.QMainWindow):
         for i in range(len(LABELS)):
             sc(str(i + 1), lambda idx=i: self.set_active_label(idx))
 
+    def _fire_shortcut(self, fn):
+        # Don't let single-key shortcuts (S/E/digits/space/arrows) steal keystrokes
+        # while the user is typing in the annotator/note fields.
+        if isinstance(self.focusWidget(), QtWidgets.QLineEdit):
+            return
+        fn()
+
     # ---------- folder / video ----------
     def _choose_folder(self):
         d = QtWidgets.QFileDialog.getExistingDirectory(self, "Choose video folder", str(self.video_dir))
@@ -291,6 +397,19 @@ class Annotator(QtWidgets.QMainWindow):
             self.load_folder(Path(d))
 
     def load_folder(self, folder: Path):
+        if self._loaded and not self.review_mode:
+            self._save_segments()          # flush the current video to ITS own path first
+        # hard-reset switch state so open_video(0) below does not run the export guard
+        # against the previous folder's stale loaded_idx / segments / exported flag
+        self._loaded = False
+        self.loaded_idx = -1
+        self.segments = []
+        self.pending = None
+        self.exported = False
+        if self.review_mode:               # returning from read-only review to annotation
+            self.review_mode = False
+            self._set_editing_enabled(True)
+            self.timeline.editable = True
         self.video_dir = Path(folder)
         self.videos = list_videos(self.video_dir)
         self.annot_dir = self.video_dir / ANNOT_DIRNAME
@@ -314,8 +433,29 @@ class Annotator(QtWidgets.QMainWindow):
         if self.videos:
             self.video_box.setCurrentIndex((self.video_box.currentIndex() + d) % len(self.videos))
 
+    def _on_video_activated(self, idx):
+        # Re-selecting the SAME folder video doesn't change currentIndex (so
+        # currentIndexChanged never fires); use activated to leave review mode back to it.
+        # On a real index change, currentIndexChanged runs first and clears review_mode,
+        # so this becomes a no-op.
+        if self.review_mode:
+            self.open_video(idx)
+
     def open_video(self, idx):
         if not self.videos or idx < 0 or idx >= len(self.videos):
+            return
+        if self.review_mode:                        # leaving read-only review for annotation
+            self.review_mode = False
+            self._set_editing_enabled(True)
+            self.timeline.editable = True
+        # Require an export before switching away from a video with unexported labels.
+        if self._loaded and idx != self.loaded_idx and self.segments and not self.exported:
+            self.video_box.blockSignals(True)
+            self.video_box.setCurrentIndex(self.loaded_idx)
+            self.video_box.blockSignals(False)
+            QtWidgets.QMessageBox.information(self, "Export required",
+                "Export this video's CSV (Export CSV — this video) before switching videos.")
+            self.status.showMessage("Export this video's CSV before switching videos.")
             return
         if self._loaded:
             self._save_segments()                   # save the one we're leaving
@@ -324,7 +464,7 @@ class Annotator(QtWidgets.QMainWindow):
         path = self.videos[idx]
         self.cap = cv2.VideoCapture(str(path))
         self.nframes = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        self.fps = self.cap.get(cv2.CAP_PROP_FPS) or 30.0
+        self.fps = _safe_fps(self.cap.get(cv2.CAP_PROP_FPS))
         self.cur = 0
         self.pending = None
         self.segments = self._load_segments(path)
@@ -334,27 +474,35 @@ class Annotator(QtWidgets.QMainWindow):
         self.refresh()
         self._load_log_view(path)
         self._log(f"open video: {path.name}  ({self.nframes} frames, {self.fps:.2f} fps)")
+        self.loaded_idx = idx
+        self.exported = self._export_path(path).exists()   # already exported -> no need to re-export
         self._loaded = True
 
     # ---------- frame display / playback ----------
-    def show_frame(self, i):
+    def show_frame(self, i) -> bool:
         if self.cap is None or self.nframes == 0:
-            return
+            return False
         i = max(0, min(self.nframes - 1, int(i)))
         self.cap.set(cv2.CAP_PROP_POS_FRAMES, i)
         ok, fr = self.cap.read()
-        if ok:
-            rgb = cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)
-            h, w, _ = rgb.shape
-            img = QtGui.QImage(rgb.data, w, h, 3 * w, QtGui.QImage.Format_RGB888)
-            pix = QtGui.QPixmap.fromImage(img).scaled(
-                self.view.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            self.view.setPixmap(pix)
+        if not ok:
+            # Don't move the position indicators onto a frame we couldn't decode
+            # (end-of-stream / corrupt GOP) — that would mislabel any mark taken here.
+            self.status.showMessage(f"frame {i} unavailable (end of stream or corrupt)")
+            return False
+        rgb = cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)
+        h, w, _ = rgb.shape
+        img = QtGui.QImage(rgb.data, w, h, 3 * w, QtGui.QImage.Format_RGB888)
+        pix = QtGui.QPixmap.fromImage(img).scaled(
+            self.view.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        self.view.setPixmap(pix)
         self.cur = i
         t = i / self.fps if self.fps else 0
         self.frame_lbl.setText(f"{i} / {max(0, self.nframes-1)}   ({t:5.1f}s)")
         self.slider.blockSignals(True); self.slider.setValue(i); self.slider.blockSignals(False)
         self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
+        self._update_banner()
+        return True
 
     def seek(self, i):
         self.show_frame(i)
@@ -369,17 +517,166 @@ class Annotator(QtWidgets.QMainWindow):
 
     def _tick(self):
         nxt = self.cur + self.step_box.value()
-        if nxt >= self.nframes:
-            self.toggle_play(); return
-        self.show_frame(nxt)
+        if nxt >= self.nframes or not self.show_frame(nxt):
+            self.toggle_play()
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
         if self.cap is not None:
             self.show_frame(self.cur)
+        self._update_banner()
+
+    # ---------- phase banner (QC) ----------
+    def _toggle_banner(self, _on):
+        self._update_banner()
+
+    def _phase_at(self, i) -> str:
+        """Phase covering frame i; last match in start-sorted order wins (== expand_segments)."""
+        lab = ""
+        for s, e, l, *_ in self.segments:
+            if s <= i <= e:
+                lab = l
+        return lab
+
+    def _update_banner(self):
+        if self.cap is None or not self.banner_chk.isChecked():
+            self.banner.hide()
+            return
+        lab = self._phase_at(self.cur)
+        if lab:
+            color = LABEL_COLOR.get(lab, "#333333")
+            self.banner.setText(f"▶  {lab}")
+            self.banner.setStyleSheet(f"background:{color};color:white;font-weight:bold;"
+                                      f"font-size:15px;padding:5px;border-radius:5px;")
+        else:
+            self.banner.setText("—  unlabeled  —")
+            self.banner.setStyleSheet("background:rgba(16,36,43,210);color:#dfe7ea;font-weight:bold;"
+                                      "font-size:15px;padding:5px;border-radius:5px;")
+        self.banner.setGeometry(8, 8, max(0, self.view.width() - 16), 32)
+        self.banner.show()
+        self.banner.raise_()
+
+    # ---------- drag-edit commit ----------
+    def _on_segment_edited(self, label, old_s, old_e, new_s, new_e):
+        self.segments.sort(key=lambda x: x[0])
+        self.exported = False
+        self._save_segments()
+        self.refresh()
+        self.status.showMessage(f"Adjusted {label}: {new_s}-{new_e}")
+        self._log(f"drag edit -> {label}  {old_s}-{old_e} => {new_s}-{new_e}  "
+                  f"({new_s / self.fps:.1f}s-{new_e / self.fps:.1f}s)")
+
+    # ---------- overlap check (before export) ----------
+    def _overlap_lines(self, segments, fps) -> list[str]:
+        out = []
+        for _i, _j, la, lb, s, e in detect_overlaps(segments):
+            out.append(f"  {la} ∩ {lb}  frames {s}-{e}  ({s / fps:.1f}s-{e / fps:.1f}s)")
+        return out
+
+    def _log_export(self, msg):
+        """Folder-level (not per-video) export log -> logs/_export.log + the panel, so a
+        cross-video report is not misattributed to whichever video is currently selected."""
+        line = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}"
+        if getattr(self, "log_dir", None):
+            append_log(self.log_dir / "_export.log", line)
+        self.log_view.appendPlainText(line)
+
+    def _confirm_overlaps(self, segments, scope="") -> bool:
+        """Log an overlap report for the current video; if overlaps exist, ask Export/Cancel."""
+        lines = self._overlap_lines(segments, self.fps)
+        if not lines:
+            self._log("overlap check: no phase overlaps")
+            return True
+        self._log(f"overlap check: {len(lines)} overlapping pair(s):")
+        for ln in lines:
+            self._log(ln)
+        resp = QtWidgets.QMessageBox.question(
+            self, "Phase overlaps detected",
+            f"{len(lines)} overlapping phase pair(s) in {scope}:\n\n" + "\n".join(lines) + "\n\nExport anyway?",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
+        return resp == QtWidgets.QMessageBox.StandardButton.Yes
+
+    def _confirm_overlaps_all(self) -> bool:
+        """Overlap report across every video for the all-videos export (each video's own fps)."""
+        report, total = [], 0
+        for p in self.videos:
+            cap = cv2.VideoCapture(str(p))
+            fps = _safe_fps(cap.get(cv2.CAP_PROP_FPS))
+            cap.release()
+            lines = self._overlap_lines(self._load_segments(p), fps)
+            if lines:
+                total += len(lines)
+                report.append(f"{p.name}: {len(lines)} overlap(s)")
+                report.extend(lines)
+        if total == 0:
+            self._log_export("overlap check (all videos): no phase overlaps")
+            return True
+        self._log_export(f"overlap check (all videos): {total} overlapping pair(s):")
+        for ln in report:
+            self._log_export(ln)
+        resp = QtWidgets.QMessageBox.question(
+            self, "Phase overlaps detected",
+            f"{total} overlapping phase pair(s) across videos:\n\n" + "\n".join(report) + "\n\nExport anyway?",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
+        return resp == QtWidgets.QMessageBox.StandardButton.Yes
+
+    # ---------- review mode (open any video + CSV, read-only) ----------
+    def _set_editing_enabled(self, on):
+        for b in self.label_btns:
+            b.setEnabled(on)
+        for w in (self.b_start, self.b_end, self.b_del, self.note_edit,
+                  self.annotator_edit, self.export_btn, self.export_all_btn):
+            w.setEnabled(on)
+
+    def _choose_review(self):
+        vpath, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Choose a video to review", str(self.video_dir),
+            "Videos (*.mp4 *.mov *.avi *.mkv *.m4v);;All files (*)")
+        if not vpath:
+            return
+        cpath, _ = QtWidgets.QFileDialog.getOpenFileName(
+            self, "Choose the labels CSV", str(Path(vpath).parent),
+            "CSV (*.csv);;All files (*)")
+        if not cpath:
+            return
+        self.open_review(Path(vpath), Path(cpath))
+
+    def open_review(self, video_path: Path, csv_path: Path):
+        """Read-only QC: play `video_path` with labels from `csv_path` (segments or
+        per-frame schema) and the phase banner; editing / saving are disabled."""
+        try:
+            segs = load_labels_csv(csv_path)
+        except Exception as exc:
+            QtWidgets.QMessageBox.warning(self, "Load labels CSV",
+                                          f"Could not read {Path(csv_path).name}:\n{exc}")
+            return
+        if self._loaded and not self.review_mode:
+            self._save_segments()
+        if self.cap is not None:
+            self.cap.release()
+        self.cap = cv2.VideoCapture(str(video_path))
+        self.nframes = int(self.cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+        self.fps = _safe_fps(self.cap.get(cv2.CAP_PROP_FPS))
+        self.cur = 0
+        self.pending = None
+        self.segments = segs
+        self.review_mode = True
+        self._loaded = True
+        self.loaded_idx = -1          # not a folder video -> _save_segments no-ops
+        self.exported = True          # nothing to export/guard in review
+        self._set_editing_enabled(False)
+        self.timeline.editable = False
+        self.name_lbl.setText(f"[REVIEW]  {video_path.name}   ·   {self.nframes} frames   ·   "
+                              f"{self.fps:.2f} fps   ·   {csv_path.name}")
+        self.slider.setRange(0, max(0, self.nframes - 1))
+        self.show_frame(0)
+        self.refresh()
+        self.status.showMessage(f"Review (read-only): {video_path.name} + {csv_path.name}")
 
     # ---------- labeling ----------
     def set_active_label(self, idx):
+        if self.review_mode:                        # read-only QC: ignore the digit hotkeys
+            return
         changed = idx != self.active_idx
         self.active_idx = idx
         for i, b in enumerate(self.label_btns):
@@ -390,7 +687,7 @@ class Annotator(QtWidgets.QMainWindow):
             self._log(f"active label -> {LABEL_NAMES[idx]}")
 
     def mark_start(self):
-        if self.cap is None:
+        if self.cap is None or self.review_mode:
             return
         self.pending = self.cur
         self.status.showMessage(f"Recording '{LABEL_NAMES[self.active_idx]}' from frame {self.cur} … press E at the end")
@@ -398,12 +695,15 @@ class Annotator(QtWidgets.QMainWindow):
         self._log(f"mark start @ frame {self.cur} ({self.cur / self.fps:.1f}s)  label={LABEL_NAMES[self.active_idx]}")
 
     def mark_end(self):
+        if self.review_mode:
+            return
         if self.cap is None or self.pending is None:
             self.status.showMessage("Press 'Mark start (S)' first."); return
         s, e = sorted((self.pending, self.cur))
         note = self.note_edit.text().strip()
         self.segments.append([s, e, LABEL_NAMES[self.active_idx], note])
         self.segments.sort(key=lambda x: x[0])
+        self.exported = False
         self.pending = None
         self.note_edit.clear()
         self._save_segments()
@@ -413,10 +713,13 @@ class Annotator(QtWidgets.QMainWindow):
                   f"({s / self.fps:.1f}s-{e / self.fps:.1f}s)" + (f"  note={note}" if note else ""))
 
     def delete_at_playhead(self):
+        if self.review_mode:
+            return
         hit = [seg for seg in self.segments if seg[0] <= self.cur <= seg[1]]
         if hit:
             seg = hit[-1]
             self.segments.remove(seg)
+            self.exported = False
             self._save_segments(); self.refresh()
             self.status.showMessage("Deleted segment under playhead.")
             self._log(f"delete segment -> {seg[2]}  {seg[0]}-{seg[1]}")
@@ -427,10 +730,12 @@ class Annotator(QtWidgets.QMainWindow):
 
     def refresh(self):
         self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
-        # stats
+        # stats — count unique painted frames (matches the exported per-frame labels,
+        # so overlapping segments can't inflate the totals past 100%)
         counts = {n: 0 for n in LABEL_NAMES}
-        for _s, _e, lab, *_ in self.segments:
-            counts[lab] = counts.get(lab, 0) + (_e - _s + 1)
+        for lab in expand_segments(self.segments, self.nframes):
+            if lab:
+                counts[lab] = counts.get(lab, 0) + 1
         labeled = sum(counts.values())
         pct = 100 * labeled / self.nframes if self.nframes else 0
         lines = [f"labeled: {labeled}/{self.nframes}  ({pct:4.1f}%)", ""]
@@ -439,15 +744,17 @@ class Annotator(QtWidgets.QMainWindow):
             if c:
                 lines.append(f"{n:<18} {c:>6}  {100*c/self.nframes:4.1f}%")
         self.stats.setText("\n".join(lines))
-        # done indicator on the current combo entry
+        # done indicator on the current combo entry (skip in review mode: the combo still
+        # points at a folder video that this review data does not belong to)
         idx = self.video_box.currentIndex()
-        if 0 <= idx < len(self.videos):
+        if not self.review_mode and 0 <= idx < len(self.videos):
             mark = "● " if self.segments else "○ "
             self.video_box.blockSignals(True)
             self.video_box.setItemText(idx, mark + self.videos[idx].name)
             self.video_box.blockSignals(False)
         done = sum(1 for p in self.videos if self._has_annot(p))
         self.done_lbl.setText(f"{done}/{len(self.videos)} videos started")
+        self._update_banner()
 
     # ---------- persistence ----------
     def current_path(self):
@@ -469,11 +776,22 @@ class Annotator(QtWidgets.QMainWindow):
         return stem, subject, side
 
     def _save_segments(self):
-        path = self.current_path()
-        if path is None:
+        # Persist against the video actually in memory (loaded_idx), NOT the live combo
+        # selection — otherwise switching/closing writes these segments to the wrong file.
+        if self.review_mode:                        # read-only QC: never write back
+            return
+        if not (0 <= self.loaded_idx < len(self.videos)):
+            return
+        path = self.videos[self.loaded_idx]
+        seg_path = self._segments_path(path)
+        if not self.segments:
+            # nothing to persist: drop any stale (possibly header-only) CSV so the
+            # "started" ● markers and the videos-started counter stay honest
+            if seg_path.exists():
+                seg_path.unlink()
             return
         video_id, subject, side = self._parse_name(path.stem)
-        save_segments(self._segments_path(path), self.segments, self.fps,
+        save_segments(seg_path, self.segments, self.fps,
                       video_id=video_id, subject=subject, side=side,
                       annotator=self.annotator_edit.text().strip())
 
@@ -500,12 +818,19 @@ class Annotator(QtWidgets.QMainWindow):
         self.log_view.appendPlainText(line)
 
     # ---------- export ----------
+    def _export_path(self, path: Path) -> Path:
+        return self._segments_path(path).with_name(f"{path.stem}_frames.csv")
+
     def export_current(self, out_path: Path | None = None):
         path = self.current_path()
         if path is None:
             return None
-        out_path = Path(out_path) if out_path else self._segments_path(path).with_name(f"{path.stem}_frames.csv")
+        if not self._confirm_overlaps(self.segments, scope=path.name):
+            self.status.showMessage("Export cancelled (phase overlaps).")
+            return None
+        out_path = Path(out_path) if out_path else self._export_path(path)
         export_frames_csv(out_path, self.segments, self.nframes, self.fps)
+        self.exported = True
         self.status.showMessage(f"Exported per-frame CSV -> {out_path}")
         self._log(f"export per-frame CSV -> {out_path.name}")
         return out_path
@@ -514,20 +839,24 @@ class Annotator(QtWidgets.QMainWindow):
         if not self.videos:
             return
         self._save_segments()
+        if not self._confirm_overlaps_all():
+            self.status.showMessage("Export cancelled (phase overlaps).")
+            return
         out = self.video_dir / "all_frames_labels.csv"
-        with out.open("w", newline="") as fh:
+        with out.open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             w.writerow(["video", "frame", "time_s", "label"])
             for p in self.videos:
                 segs = self._load_segments(p)
                 cap = cv2.VideoCapture(str(p))
                 n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-                fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+                fps = _safe_fps(cap.get(cv2.CAP_PROP_FPS))
                 cap.release()
                 arr = expand_segments(segs, n)
                 for f, lab in enumerate(arr):
                     w.writerow([p.name, f, round(f / fps, 3), lab])
         QtWidgets.QMessageBox.information(self, "Export", f"Wrote {out}")
+        self.exported = True
         self.status.showMessage(f"Exported all videos -> {out}")
         self._log(f"export all-videos CSV -> {out.name}")
 
