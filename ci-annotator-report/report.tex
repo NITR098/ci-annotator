@@ -115,8 +115,9 @@ The window follows the agreed sketch:
   current frame/time, and a frame slider.
   \item \textbf{Labeling (right)} -- a grid of phase-label buttons; the active
   label is highlighted. Below it are \textbf{Mark start}, \textbf{Mark end} and
-  \textbf{Delete}; \textbf{annotator} and \textbf{note} fields whose values are
-  written into the phase CSV; a live \textbf{statistics} panel; a read-only
+  \textbf{Delete}; an \textbf{annotator} field and a multi-line, scrollable
+  \textbf{note} field whose values are written into the phase CSV; a live
+  \textbf{statistics} panel; a read-only
   \textbf{log} panel that mirrors \code{logs/<video>.log}; the
   \textbf{Export} buttons; and an \textbf{Open video + CSV (review)} button that
   opens any video and labels file read-only for quality checking
@@ -142,7 +143,8 @@ The window follows the agreed sketch:
 \begin{enumerate}[label=\arabic*.]
   \item Pick a video from the \emph{videos} dropdown (or step with
   $\blacktriangleleft$ vid / vid $\blacktriangleright$).
-  \item Select a phase with a label button or a number key \code{1}--\code{9}.
+  \item Select a phase with a label button or a number key \code{1}--\code{9}
+  (the first nine labels).
   \item Scrub to where the phase begins and press \textbf{S} (\emph{Mark
   start}); scrub to the end and press \textbf{E} (\emph{Mark end}). A coloured
   segment is added to the timeline.
@@ -161,7 +163,7 @@ The window follows the agreed sketch:
     \code{Space} & play / pause \\
     \code{$\leftarrow$} / \code{$\rightarrow$} & step one frame \\
     \code{Shift+$\leftarrow$/$\rightarrow$} & step ten frames \\
-    \code{1}--\code{9} & select phase label \\
+    \code{1}--\code{9} & select one of the first nine labels \\
     \code{S} / \code{E} & mark segment start / end \\
     \code{Del} / \code{Backspace} & delete the segment under the playhead \\
     click timeline & seek to that position \\
@@ -212,23 +214,28 @@ annotation.
 \section{Phase taxonomy}
 The default labels follow the PI-agreed taxonomy and are configured in one place
 (the \code{LABELS} list in \code{core.py}), so names, colours and order can be
-edited without touching the GUI.
+edited without touching the GUI. The list order sets the button layout and the
+number-key shortcuts: only the first nine labels get a \code{1}--\code{9} hotkey,
+so \code{Hand Occlusion}, \code{Blurry} and \code{Junk} are selected by clicking.
 
 \begin{table}[H]
   \centering\small
   \caption{Default phase labels.}
-  \begin{tabular}{@{}rll@{}}
+  \begin{tabular}{@{}r l p{0.60\linewidth}@{}}
     \toprule
     \textbf{\#} & \textbf{Label} & \textbf{Meaning} \\ \midrule
-    1 & \code{mastoidectomy} & drilling to expose the middle ear / facial recess \\
-    2 & \code{cochleostomy} & making the opening into the cochlea \\
-    3 & \code{sizing} & confirming the opening is large enough \\
-    4 & \code{insertion\_loading} & loading the array into the tool (no augmented-reality tracking) \\
-    5 & \code{insertion} & inserting the array (tool tracking / augmented reality, AR) \\
-    6 & \code{packing} & sealing / packing the array (fascia) \\
-    7 & \code{IDLE} & no active operative instrument (transition) \\
-    8 & \code{BLURRY} & out-of-focus / motion-blurred frames \\
-    9 & \code{junk} & off-camera / non-operative frames \\ \bottomrule
+    1 & \code{Mastoidectomy} & drilling to expose the middle ear / facial recess \\
+    2 & \code{Cochleostomy} & making the opening into the cochlea \\
+    3 & \code{Sizing} & confirming the opening is large enough \\
+    4 & \code{Electrode Loading} & loading the electrode array into the insertion tool (no augmented-reality tracking) \\
+    5 & \code{Electrode Insertion} & inserting the electrode array (tool tracking / augmented reality, AR) \\
+    6 & \code{Fluid Suction} & suctioning blood or irrigation fluid from the field \\
+    7 & \code{Lubrication} & applying lubricant to the electrode array \\
+    8 & \code{Packing} & sealing / packing the array (fascia) \\
+    9 & \code{IDLE} & no active operative instrument (transition) \\
+    10 & \code{Hand Occlusion} & the surgeon's hand or finger occludes the operative field \\
+    11 & \code{Blurry} & out-of-focus / motion-blurred frames \\
+    12 & \code{Junk} & off-camera / non-operative frames \\ \bottomrule
   \end{tabular}
 \end{table}
 
@@ -241,8 +248,8 @@ boundaries in seconds, the source \code{fps}, and provenance (\code{annotator},
 
 \begin{lstlisting}
 video_id,subject,side,phase,start_frame,end_frame,start_sec,end_sec,fps,annotator,notes
-MUSC890_R_01,MUSC890,R,mastoidectomy,120,640,4.0,21.333,30.0,EK,
-MUSC890_R_01,MUSC890,R,cochleostomy,980,1520,32.667,50.667,30.0,EK,
+MUSC890_R_01,MUSC890,R,Mastoidectomy,120,640,4.0,21.333,30.0,EKA,
+MUSC890_R_01,MUSC890,R,Cochleostomy,980,1520,32.667,50.667,30.0,EKA,
 \end{lstlisting}
 
 \noindent \textbf{Export CSV (this video)} expands the segments to a per-frame
@@ -254,7 +261,7 @@ frame,time_s,label
 0,0.0,
 1,0.033,
 ...
-120,4.0,mastoidectomy
+120,4.0,Mastoidectomy
 \end{lstlisting}
 
 \noindent \textbf{Export CSV (all videos)} writes a single
@@ -334,7 +341,7 @@ Figure~\ref{fig:screenshot} with no Python install required.
   \item Overlapping spans are flagged at export rather than resolved
   automatically; the annotator makes the final call.
   \item Planned: an undo stack; an inter-rater merge/agreement ($\kappa$) view for
-  the two-rater protocol; and, for the \code{insertion} phase, tool-tracking
+  the two-rater protocol; and, for the \code{Electrode Insertion} phase, tool-tracking
   annotation (bounding box / tip keypoint) to support the AR sub-phase.
 \end{itemize}
 

@@ -9,17 +9,21 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-# label name -> colour.  Order defines button order and hotkeys 1..9.
+# label name -> colour.  Order defines button order and the number-key hotkeys
+# (only the first 9 labels get a 1..9 shortcut).
 LABELS = [
-    ("mastoidectomy",     "#1f77b4"),
-    ("cochleostomy",      "#2ca02c"),
-    ("sizing",            "#9467bd"),
-    ("insertion_loading", "#ff7f0e"),
-    ("insertion",         "#d62728"),
-    ("packing",           "#17becf"),
-    ("IDLE",              "#bcbd22"),
-    ("BLURRY",            "#8c564b"),
-    ("junk",              "#e377c2"),
+    ("Mastoidectomy",       "#1f77b4"),
+    ("Cochleostomy",        "#2ca02c"),
+    ("Sizing",              "#9467bd"),
+    ("Electrode Loading",   "#ff7f0e"),
+    ("Electrode Insertion", "#d62728"),
+    ("Fluid Suction",       "#843c39"),
+    ("Lubrication",         "#8c6d31"),
+    ("Packing",             "#17becf"),
+    ("IDLE",                "#bcbd22"),
+    ("Hand Occlusion",      "#393b79"),
+    ("Blurry",              "#8c564b"),
+    ("Junk",                "#e377c2"),
 ]
 LABEL_NAMES = [n for n, _ in LABELS]
 LABEL_COLOR = {n: c for n, c in LABELS}

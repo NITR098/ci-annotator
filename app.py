@@ -320,9 +320,12 @@ class Annotator(QtWidgets.QMainWindow):
         # provenance written into the phase CSV (annotator = whole file; note = next segment)
         meta = QtWidgets.QFormLayout()
         self.annotator_edit = QtWidgets.QLineEdit()
-        self.annotator_edit.setPlaceholderText("initials, e.g. EK")
-        self.note_edit = QtWidgets.QLineEdit()
-        self.note_edit.setPlaceholderText("note attached to the next Mark end")
+        self.annotator_edit.setText("EKA")     # default annotator (editable per session)
+        self.annotator_edit.setPlaceholderText("initials, e.g. EKA")
+        self.note_edit = QtWidgets.QPlainTextEdit()
+        self.note_edit.setPlaceholderText("note attached to the next Mark end (multi-line)")
+        self.note_edit.setFixedHeight(72)      # a few lines tall; scrolls when longer, like the log box
+        self.note_edit.setStyleSheet("font-size:11px;")
         meta.addRow("annotator:", self.annotator_edit)
         meta.addRow("note:", self.note_edit)
         right.addLayout(meta)
@@ -380,13 +383,16 @@ class Annotator(QtWidgets.QMainWindow):
         sc("E", self.mark_end)
         sc(Qt.Key_Delete, self.delete_at_playhead)
         sc(Qt.Key_Backspace, self.delete_at_playhead)
-        for i in range(len(LABELS)):
+        for i in range(min(9, len(LABELS))):   # only the first 9 labels get a 1..9 hotkey
             sc(str(i + 1), lambda idx=i: self.set_active_label(idx))
 
     def _fire_shortcut(self, fn):
         # Don't let single-key shortcuts (S/E/digits/space/arrows) steal keystrokes
-        # while the user is typing in the annotator/note fields.
-        if isinstance(self.focusWidget(), QtWidgets.QLineEdit):
+        # while the user is typing in the annotator (QLineEdit) or note (QPlainTextEdit) fields.
+        w = self.focusWidget()
+        if isinstance(w, QtWidgets.QLineEdit):
+            return
+        if isinstance(w, QtWidgets.QPlainTextEdit) and not w.isReadOnly():
             return
         fn()
 
@@ -700,7 +706,7 @@ class Annotator(QtWidgets.QMainWindow):
         if self.cap is None or self.pending is None:
             self.status.showMessage("Press 'Mark start (S)' first."); return
         s, e = sorted((self.pending, self.cur))
-        note = self.note_edit.text().strip()
+        note = self.note_edit.toPlainText().strip()
         self.segments.append([s, e, LABEL_NAMES[self.active_idx], note])
         self.segments.sort(key=lambda x: x[0])
         self.exported = False
@@ -709,8 +715,9 @@ class Annotator(QtWidgets.QMainWindow):
         self._save_segments()
         self.refresh()
         self.status.showMessage(f"Added {LABEL_NAMES[self.active_idx]}: {s}-{e}")
+        note_1line = note.replace("\n", " ")   # keep the action log to one line per entry
         self._log(f"mark end -> {LABEL_NAMES[self.active_idx]}  {s}-{e}  "
-                  f"({s / self.fps:.1f}s-{e / self.fps:.1f}s)" + (f"  note={note}" if note else ""))
+                  f"({s / self.fps:.1f}s-{e / self.fps:.1f}s)" + (f"  note={note_1line}" if note else ""))
 
     def delete_at_playhead(self):
         if self.review_mode:

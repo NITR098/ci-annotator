@@ -61,17 +61,26 @@ The default labels follow the PI taxonomy. Edit the `LABELS` list at the top of
 
 ```python
 LABELS = [
-    ("mastoidectomy",     "#1f77b4"),
-    ("cochleostomy",      "#2ca02c"),
-    ("sizing",            "#9467bd"),
-    ("insertion_loading", "#ff7f0e"),
-    ("insertion",         "#d62728"),
-    ("packing",           "#17becf"),
-    ("IDLE",              "#bcbd22"),
-    ("BLURRY",            "#8c564b"),
-    ("junk",              "#e377c2"),
+    ("Mastoidectomy",       "#1f77b4"),
+    ("Cochleostomy",        "#2ca02c"),
+    ("Sizing",              "#9467bd"),
+    ("Electrode Loading",   "#ff7f0e"),
+    ("Electrode Insertion", "#d62728"),
+    ("Fluid Suction",       "#843c39"),
+    ("Lubrication",         "#8c6d31"),
+    ("Packing",             "#17becf"),
+    ("IDLE",                "#bcbd22"),
+    ("Hand Occlusion",      "#393b79"),
+    ("Blurry",              "#8c564b"),
+    ("Junk",                "#e377c2"),
 ]
 ```
+
+Order sets the button layout and the number-key shortcuts: only the **first nine**
+labels get a `1`–`9` hotkey, so with this list `Hand Occlusion`, `Blurry`, and
+`Junk` are click-only. The per-segment **note** field (right panel) is a multi-line
+box that scrolls, so you can jot longer remarks; its text is saved to the `notes`
+column.
 
 ## 5. Outputs
 
@@ -101,9 +110,9 @@ reloads it when you reopen a video, so you can audit later whether anything was
 labeled wrong. Sample lines:
 
 ```
-[2026-06-28 14:32:20] mark start @ frame 1200 (40.0s)  label=insertion
-[2026-06-28 14:32:28] mark end -> insertion  1200-1850  (40.0s-61.7s)
-[2026-06-28 14:33:01] delete segment -> insertion  1200-1850
+[2026-06-28 14:32:20] mark start @ frame 1200 (40.0s)  label=Electrode Insertion
+[2026-06-28 14:32:28] mark end -> Electrode Insertion  1200-1850  (40.0s-61.7s)
+[2026-06-28 14:33:01] delete segment -> Electrode Insertion  1200-1850
 ```
 
 ## 6. Build a standalone app (Windows / macOS / Linux)
