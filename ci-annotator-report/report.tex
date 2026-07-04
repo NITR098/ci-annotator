@@ -184,16 +184,20 @@ edge moves the corresponding boundary (kept within the video and never crossing 
 segment's other edge); dragging the body of a segment shifts the whole span while
 keeping its length. A press only becomes a drag once the pointer moves a few pixels,
 so a plain click still seeks. Every edit snaps to whole frames, auto-saves to
-\code{annotations/<video>.csv}, and is recorded in the log. Dragging one span across
-another leaves the two overlapping; that is allowed and is flagged at export
-(Section~\ref{sec:overlap}).
+\code{annotations/<video>.csv}, and is recorded in the log. Two spans of the
+\emph{same} phase that touch or overlap (no gap between them) are folded into one
+entry automatically, whether created by marking or by dragging, so re-marking a phase
+in pieces yields a single row (any notes are joined). Dragging a span across one of a
+\emph{different} phase leaves the two overlapping; that is allowed and flagged at
+export (Section~\ref{sec:overlap}).
 
 \subsection{Overlap check before export}
 \label{sec:overlap}
-Phase spans are allowed to overlap, which can happen while a boundary is being
-corrected. Before either export, the tool lists each overlapping pair (the two
-phases and the frames they share); if any overlap exists it asks whether to export
-anyway or cancel, so an unintended overlap is caught before the labels are used.
+Same-phase spans are merged automatically (Section~\ref{sec:editing}), so the only
+overlaps that remain are between \emph{different} phases --- one frame assigned two
+conflicting labels. Before either export, the tool lists each such cross-phase
+overlap (the two phases and the frames they share); if any exists it asks whether to
+export anyway or cancel, so an unintended overlap is caught before the labels are used.
 The single-video export writes its report to that video's own
 \code{logs/<video>.log}. The all-videos export instead checks every video --- each
 at its own frame rate --- and writes one combined report to a folder-level
@@ -338,8 +342,9 @@ Figure~\ref{fig:screenshot} with no Python install required.
 \begin{itemize}
   \item Playback steps through decoded frames rather than real-time streaming;
   large \emph{step} values keep it responsive on long clips.
-  \item Overlapping spans are flagged at export rather than resolved
-  automatically; the annotator makes the final call.
+  \item Same-phase spans that touch or overlap are merged automatically; a
+  \emph{cross-phase} overlap is flagged at export rather than resolved, leaving the
+  final call to the annotator.
   \item Planned: an undo stack; an inter-rater merge/agreement ($\kappa$) view for
   the two-rater protocol; and, for the \code{Electrode Insertion} phase, tool-tracking
   annotation (bounding box / tip keypoint) to support the AR sub-phase.

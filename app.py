@@ -30,7 +30,7 @@ from PySide6.QtCore import Qt
 from core import (LABELS, LABEL_NAMES, LABEL_COLOR, UNLABELED, VIDEO_EXTS,
                   ANNOT_DIRNAME, LOG_DIRNAME, append_log, expand_segments,
                   load_segments, save_segments, export_frames_csv, list_videos,
-                  detect_overlaps, load_labels_csv)
+                  detect_overlaps, load_labels_csv, merge_adjacent)
 
 # folder the app opens on by default (or use the Folder… button)
 VIDEO_DIR = Path.home()
@@ -565,12 +565,17 @@ class Annotator(QtWidgets.QMainWindow):
     # ---------- drag-edit commit ----------
     def _on_segment_edited(self, label, old_s, old_e, new_s, new_e):
         self.segments.sort(key=lambda x: x[0])
+        pre = len(self.segments)
+        self.segments = merge_adjacent(self.segments)   # a drag may bring same-label spans together
+        merged = len(self.segments) < pre
         self.exported = False
         self._save_segments()
         self.refresh()
-        self.status.showMessage(f"Adjusted {label}: {new_s}-{new_e}")
+        self.status.showMessage(f"Adjusted {label}: {new_s}-{new_e}"
+                                + ("  (merged)" if merged else ""))
         self._log(f"drag edit -> {label}  {old_s}-{old_e} => {new_s}-{new_e}  "
-                  f"({new_s / self.fps:.1f}s-{new_e / self.fps:.1f}s)")
+                  f"({new_s / self.fps:.1f}s-{new_e / self.fps:.1f}s)"
+                  + ("  [merged with adjacent same-label span]" if merged else ""))
 
     # ---------- overlap check (before export) ----------
     def _overlap_lines(self, segments, fps) -> list[str]:
@@ -708,16 +713,21 @@ class Annotator(QtWidgets.QMainWindow):
         s, e = sorted((self.pending, self.cur))
         note = self.note_edit.toPlainText().strip()
         self.segments.append([s, e, LABEL_NAMES[self.active_idx], note])
-        self.segments.sort(key=lambda x: x[0])
+        pre = len(self.segments)
+        self.segments = merge_adjacent(self.segments)   # fold into same-label touching/overlapping spans
+        merged = len(self.segments) < pre
         self.exported = False
         self.pending = None
         self.note_edit.clear()
         self._save_segments()
         self.refresh()
-        self.status.showMessage(f"Added {LABEL_NAMES[self.active_idx]}: {s}-{e}")
+        self.status.showMessage(f"Added {LABEL_NAMES[self.active_idx]}: {s}-{e}"
+                                + ("  (merged with an adjacent same-label span)" if merged else ""))
         note_1line = note.replace("\n", " ")   # keep the action log to one line per entry
         self._log(f"mark end -> {LABEL_NAMES[self.active_idx]}  {s}-{e}  "
-                  f"({s / self.fps:.1f}s-{e / self.fps:.1f}s)" + (f"  note={note_1line}" if note else ""))
+                  f"({s / self.fps:.1f}s-{e / self.fps:.1f}s)"
+                  + (f"  note={note_1line}" if note else "")
+                  + ("  [merged with adjacent same-label span]" if merged else ""))
 
     def delete_at_playhead(self):
         if self.review_mode:

@@ -110,20 +110,57 @@ def list_videos(folder) -> list[Path]:
 
 
 def detect_overlaps(segments) -> list[tuple]:
-    """Pairs of segments whose inclusive [start, end] frame ranges intersect.
+    """Pairs of DIFFERENT-label segments whose inclusive [start, end] ranges intersect.
 
     Returns [(i, j, label_i, label_j, ov_start, ov_end), ...] for i < j (indices into
     `segments`), where ov_start..ov_end (inclusive) is the overlapping frame range.
+    Same-label overlaps are skipped: they are not a phase conflict (and are merged by
+    merge_adjacent), so only cross-phase overlaps are reported.
     """
     out: list[tuple] = []
     segs = list(segments)
     for i in range(len(segs)):
         s_i, e_i = int(segs[i][0]), int(segs[i][1])
         for j in range(i + 1, len(segs)):
+            if segs[j][2] == segs[i][2]:
+                continue                                  # same phase -> not a conflict
             s_j, e_j = int(segs[j][0]), int(segs[j][1])
             ov_s, ov_e = max(s_i, s_j), min(e_i, e_j)
             if ov_s <= ov_e:
                 out.append((i, j, segs[i][2], segs[j][2], ov_s, ov_e))
+    return out
+
+
+def merge_adjacent(segments) -> list[list]:
+    """Collapse same-label segments that overlap or touch (no gap) into one span.
+
+    Two same-label segments are merged when the second starts no later than one frame
+    after the first ends (`start <= end + 1`), producing a single [start, end] covering
+    their union. Different-label segments are left untouched; a real gap (unlabeled
+    frames between two same-label spans) is preserved. Non-empty notes from the merged
+    pieces are combined with '; ' (order-preserving, de-duplicated). Returns a new list
+    sorted by start_frame.
+    """
+    from collections import OrderedDict
+    buckets: "OrderedDict[str, list]" = OrderedDict()
+    for seg in segments:
+        s, e, lab = int(seg[0]), int(seg[1]), seg[2]
+        note = seg[3] if len(seg) > 3 else ""
+        buckets.setdefault(lab, []).append((s, e, note))
+    out: list[list] = []
+    for lab, spans in buckets.items():
+        spans.sort(key=lambda x: (x[0], x[1]))
+        cs, ce, notes = spans[0][0], spans[0][1], ([spans[0][2]] if spans[0][2] else [])
+        for s, e, note in spans[1:]:
+            if s <= ce + 1:                               # overlap or touching -> merge
+                ce = max(ce, e)
+                if note and note not in notes:
+                    notes.append(note)
+            else:                                         # real gap -> keep as separate spans
+                out.append([cs, ce, lab, "; ".join(notes)])
+                cs, ce, notes = s, e, ([note] if note else [])
+        out.append([cs, ce, lab, "; ".join(notes)])
+    out.sort(key=lambda x: x[0])
     return out
 
 

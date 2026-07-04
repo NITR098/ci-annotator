@@ -42,6 +42,11 @@ your video folder.
 5. Repeat for each phase. Unlabeled frames stay **gray**; the stats panel shows
    how much of the video is labeled.
 
+Two spans of the **same** label that touch or overlap (no gap between them) are
+folded into a single entry automatically — so marking `1`–`516` then `517`–`600`
+for one phase becomes one `1`–`600` row (any notes are joined). A gap between them,
+or a *different* label, is kept separate.
+
 A color-coded **phase banner** across the top of the video names the current phase
 as it plays; toggle it with the *phase banner* checkbox. It is handy for
 quality-checking a labeled video.
@@ -95,10 +100,11 @@ column.
 Per-frame rows are `frame, time_s, label` (empty `label` = unlabeled), ready to
 feed a phase-recognition model.
 
-Before either export, the app checks whether any phases **overlap** and lists each
-overlapping pair in the log; if there are overlaps it asks whether to export anyway
-or cancel. The single-video report goes to that video's `logs/<video>.log`, and the
-all-videos report goes to `logs/_export.log`.
+Same-label spans are merged automatically (above), so the only overlaps left are
+between *different* phases. Before either export, the app lists each such
+**different-phase overlap** in the log; if any exist it asks whether to export
+anyway or cancel. The single-video report goes to that video's `logs/<video>.log`,
+and the all-videos report goes to `logs/_export.log`.
 
 To review labels for quality without changing them, use **Open video + CSV
 (review)**: pick any video and any labels file — a segment CSV or a per-frame CSV,
