@@ -109,10 +109,11 @@ The window follows the agreed sketch:
   with the video name, frame count and fps above it. A colour-coded \emph{phase
   banner} across the top of the frame names the phase at the playhead (or marks it
   \emph{unlabelled}) as the video plays, for quality checking.
-  \item \textbf{Playback (below the view)} -- \textbf{$\blacktriangleleft$
-  frame}, \textbf{$\blacktriangleright$ Play}, \textbf{frame
-  $\blacktriangleright$}, a \emph{step} size, a \emph{phase banner} toggle, the
-  current frame/time, and a frame slider.
+  \item \textbf{Playback (below the view)} -- \textbf{$\blacktriangleleft$ frame},
+  \textbf{$\blacktriangleleft$ Play} and \textbf{$\blacktriangleright$ Play}
+  (reverse / forward continuous playback), \textbf{frame $\blacktriangleright$}, a
+  \emph{step} size, a \emph{phase banner} toggle, the current frame/time, and a frame
+  slider.
   \item \textbf{Labeling (right)} -- a grid of phase-label buttons; the active
   label is highlighted. Below it are \textbf{Mark start}, \textbf{Mark end} and
   \textbf{Delete}; an \textbf{annotator} field and a multi-line, scrollable
@@ -189,7 +190,10 @@ so a plain click still seeks. Every edit snaps to whole frames, auto-saves to
 entry automatically, whether created by marking or by dragging, so re-marking a phase
 in pieces yields a single row (any notes are joined). Dragging a span across one of a
 \emph{different} phase leaves the two overlapping; that is allowed and flagged at
-export (Section~\ref{sec:overlap}).
+export (Section~\ref{sec:overlap}). A \textbf{lock annotations} checkbox beside the
+timeline, \emph{on by default}, disables dragging altogether --- clicking still seeks
+and marking still works --- so a phase cannot be nudged by accident during routine
+work; unticking it re-enables drag-editing.
 
 \subsection{Overlap check before export}
 \label{sec:overlap}
@@ -292,8 +296,10 @@ audited after the fact.
   and body: an edge begins a resize, and the body begins a move. Empty track seeks,
   as does a press that never moves past a small threshold, mapping the x-position
   back to a frame.
-  \item \textbf{Playback.} A \code{QTimer} advances the frame by the chosen step
-  at an interval derived from the video's fps.
+  \item \textbf{Playback.} A single \code{QTimer} steps the frame by the chosen step
+  at an interval derived from the video's fps; a direction flag lets the one timer
+  drive forward (\textbf{$\blacktriangleright$ Play}) or reverse
+  (\textbf{$\blacktriangleleft$ Play}) playback, stopping at either end of the stream.
   \item \textbf{Persistence.} Segments are written on every change and on video
   switch or window close. Writes are keyed to the \emph{loaded} video, not the
   current dropdown selection, so switching or closing never saves one video's

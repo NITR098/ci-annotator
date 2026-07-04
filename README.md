@@ -4,7 +4,7 @@ A simple desktop app to label cochlear-implant surgery **phases** on video and
 export per-frame CSV labels. Built with **PySide6 (Qt)** + OpenCV.
 
 Layout (matches the design sketch): video picker on top, current frame on the
-left with play / prev / next + a frame slider, a grid of phase-label buttons on
+left with play / reverse-play / prev / next + a frame slider, a grid of phase-label buttons on
 the right (*labeling*), and a colored **timeline** at the bottom — labeled spans
 are colored, the remaining is gray — plus live statistics and CSV export.
 
@@ -46,6 +46,14 @@ Two spans of the **same** label that touch or overlap (no gap between them) are
 folded into a single entry automatically — so marking `1`–`516` then `517`–`600`
 for one phase becomes one `1`–`600` row (any notes are joined). A gap between them,
 or a *different* label, is kept separate.
+
+The **lock annotations** checkbox (next to the timeline) is **on by default**, so a
+phase can't be nudged by accident: dragging is off while click-to-seek and marking
+(S/E) keep working. Untick it when you want to drag-edit a boundary.
+
+**Playback:** **▶ Play** runs the video forward and **◀ Play** runs it in reverse —
+both step by the *step* size at the video's frame rate. Pressing a button while it is
+playing pauses; pressing the other flips the direction.
 
 A color-coded **phase banner** across the top of the video names the current phase
 as it plays; toggle it with the *phase banner* checkbox. It is handy for

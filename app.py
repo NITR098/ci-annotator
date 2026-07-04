@@ -209,6 +209,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.exported = False        # has the current video's CSV been exported since its last change?
         self.loaded_idx = -1         # index of the currently loaded video
         self.review_mode = False     # read-only QC playback (video + arbitrary CSV)
+        self._play_dir = 1           # playback direction: +1 forward, -1 reverse
         self._build_ui()
         self._shortcuts()
         self.timer = QtCore.QTimer(self)
@@ -270,16 +271,18 @@ class Annotator(QtWidgets.QMainWindow):
         # playback controls
         ctr = QtWidgets.QHBoxLayout()
         self.b_prev = QtWidgets.QPushButton("◀ frame")
+        self.b_rev = QtWidgets.QPushButton("◀ Play")
         self.b_play = QtWidgets.QPushButton("▶ Play")
         self.b_next = QtWidgets.QPushButton("frame ▶")
         self.b_prev.clicked.connect(lambda: self.seek(self.cur - 1))
         self.b_next.clicked.connect(lambda: self.seek(self.cur + 1))
         self.b_play.clicked.connect(self.toggle_play)
+        self.b_rev.clicked.connect(self.toggle_play_reverse)
         self.step_box = QtWidgets.QSpinBox(); self.step_box.setRange(1, 60); self.step_box.setValue(5)
         self.step_box.setPrefix("step ")
         self.banner_chk = QtWidgets.QCheckBox("phase banner"); self.banner_chk.setChecked(True)
         self.banner_chk.toggled.connect(self._toggle_banner)
-        ctr.addWidget(self.b_prev); ctr.addWidget(self.b_play); ctr.addWidget(self.b_next)
+        ctr.addWidget(self.b_prev); ctr.addWidget(self.b_rev); ctr.addWidget(self.b_play); ctr.addWidget(self.b_next)
         ctr.addWidget(self.step_box); ctr.addWidget(self.banner_chk); ctr.addStretch(1)
         self.frame_lbl = QtWidgets.QLabel("0 / 0")
         ctr.addWidget(self.frame_lbl)
@@ -354,12 +357,21 @@ class Annotator(QtWidgets.QMainWindow):
         mid.addLayout(right, 1)
         root.addLayout(mid, 1)
 
-        # bottom: timeline
-        root.addWidget(QtWidgets.QLabel("phase annotations (colored = labeled, gray = remaining):"))
+        # bottom: timeline (with a lock to prevent accidental drag-edits)
+        tl_head = QtWidgets.QHBoxLayout()
+        tl_head.addWidget(QtWidgets.QLabel("phase annotations (colored = labeled, gray = remaining):"))
+        tl_head.addStretch(1)
+        self.lock_chk = QtWidgets.QCheckBox("lock annotations")
+        self.lock_chk.setToolTip("Prevent dragging phases on the timeline (clicking still seeks)")
+        self.lock_chk.setChecked(True)     # default: locked, so phases can't be nudged by accident
+        self.lock_chk.toggled.connect(self._toggle_lock)   # connect after setChecked -> no startup toggle
+        tl_head.addWidget(self.lock_chk)
+        root.addLayout(tl_head)
         self.timeline = Timeline()
         self.timeline.seeked.connect(self.seek)
         self.timeline.edited.connect(self._on_segment_edited)
         self.timeline.setFixedHeight(48)   # tall enough to grab segment edges for dragging
+        self._apply_timeline_editable()    # sync the timeline to the default lock state
         root.addWidget(self.timeline)
         self.status = self.statusBar()
         self.set_active_label(0)
@@ -415,7 +427,7 @@ class Annotator(QtWidgets.QMainWindow):
         if self.review_mode:               # returning from read-only review to annotation
             self.review_mode = False
             self._set_editing_enabled(True)
-            self.timeline.editable = True
+            self._apply_timeline_editable()   # respects the lock checkbox
         self.video_dir = Path(folder)
         self.videos = list_videos(self.video_dir)
         self.annot_dir = self.video_dir / ANNOT_DIRNAME
@@ -453,7 +465,7 @@ class Annotator(QtWidgets.QMainWindow):
         if self.review_mode:                        # leaving read-only review for annotation
             self.review_mode = False
             self._set_editing_enabled(True)
-            self.timeline.editable = True
+            self._apply_timeline_editable()   # respects the lock checkbox
         # Require an export before switching away from a video with unexported labels.
         if self._loaded and idx != self.loaded_idx and self.segments and not self.exported:
             self.video_box.blockSignals(True)
@@ -514,17 +526,34 @@ class Annotator(QtWidgets.QMainWindow):
         self.show_frame(i)
 
     def toggle_play(self):
+        self._toggle_play(+1)          # forward (Play button / Space)
+
+    def toggle_play_reverse(self):
+        self._toggle_play(-1)          # reverse (◀ Play button)
+
+    def _toggle_play(self, direction):
         if self.cap is None:
             return
-        if self.timer.isActive():
-            self.timer.stop(); self.b_play.setText("▶ Play")
-        else:
-            self.timer.start(max(15, int(1000 / max(1, self.fps)))); self.b_play.setText("⏸ Pause")
+        if self.timer.isActive() and self._play_dir == direction:
+            self._stop_play()          # pressing the button of the active direction pauses
+            return
+        self._play_dir = direction     # start, or flip direction while already playing
+        if not self.timer.isActive():
+            self.timer.start(max(15, int(1000 / max(1, self.fps))))
+        self._update_play_buttons(playing=True)
+
+    def _stop_play(self):
+        self.timer.stop()
+        self._update_play_buttons(playing=False)
+
+    def _update_play_buttons(self, playing):
+        self.b_play.setText("⏸ Pause" if (playing and self._play_dir > 0) else "▶ Play")
+        self.b_rev.setText("⏸ Pause" if (playing and self._play_dir < 0) else "◀ Play")
 
     def _tick(self):
-        nxt = self.cur + self.step_box.value()
-        if nxt >= self.nframes or not self.show_frame(nxt):
-            self.toggle_play()
+        nxt = self.cur + self._play_dir * self.step_box.value()
+        if nxt < 0 or nxt >= self.nframes or not self.show_frame(nxt):
+            self._stop_play()          # reached start/end of stream, or a decode failure
 
     def resizeEvent(self, ev):
         super().resizeEvent(ev)
@@ -535,6 +564,15 @@ class Annotator(QtWidgets.QMainWindow):
     # ---------- phase banner (QC) ----------
     def _toggle_banner(self, _on):
         self._update_banner()
+
+    def _toggle_lock(self, locked):
+        self._apply_timeline_editable()
+        self.status.showMessage("Annotations locked — drag-edit off (clicking still seeks)"
+                                if locked else "Annotations unlocked — drag a segment edge/body to edit")
+
+    def _apply_timeline_editable(self):
+        # editable only when NOT in review mode and NOT locked
+        self.timeline.editable = (not self.review_mode) and (not self.lock_chk.isChecked())
 
     def _phase_at(self, i) -> str:
         """Phase covering frame i; last match in start-sorted order wins (== expand_segments)."""
@@ -676,7 +714,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.loaded_idx = -1          # not a folder video -> _save_segments no-ops
         self.exported = True          # nothing to export/guard in review
         self._set_editing_enabled(False)
-        self.timeline.editable = False
+        self._apply_timeline_editable()   # review mode -> not editable
         self.name_lbl.setText(f"[REVIEW]  {video_path.name}   ·   {self.nframes} frames   ·   "
                               f"{self.fps:.2f} fps   ·   {csv_path.name}")
         self.slider.setRange(0, max(0, self.nframes - 1))
