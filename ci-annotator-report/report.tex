@@ -118,10 +118,10 @@ The window follows the agreed sketch:
   label is highlighted. Below it are \textbf{Mark start}, \textbf{Mark end} and
   \textbf{Delete}; an \textbf{annotator} field and a multi-line, scrollable
   \textbf{note} field whose values are written into the phase CSV; a live
-  \textbf{statistics} panel; a read-only
-  \textbf{log} panel that mirrors \code{logs/<video>.log}; the
-  \textbf{Export} buttons; and an \textbf{Open video + CSV (review)} button that
-  opens any video and labels file read-only for quality checking
+  \textbf{statistics} panel (scrollable); a read-only
+  \textbf{log} panel that mirrors \code{logs/<video>.log}; and a row of
+  \textbf{Export (this)}, \textbf{Export (all)} and \textbf{Review\ldots} buttons,
+  the last opening any video and labels file read-only for quality checking
   (Section~\ref{sec:review}).
   \item \textbf{Timeline (bottom)} -- a horizontal track where labelled spans
   are drawn in each phase's colour and the remainder stays grey; a red playhead
@@ -209,7 +209,7 @@ at its own frame rate --- and writes one combined report to a folder-level
 
 \subsection{Review mode}
 \label{sec:review}
-\textbf{Open video + CSV (review)} plays any video against any labels file for
+The \textbf{Review\ldots} button plays any video against any labels file for
 visual verification. The labels file may be the segment CSV or the per-frame CSV
 below; the tool detects which from its columns. Review mode is marked by a
 \code{[REVIEW]} prefix on the video-name line; while it is active, the phase banner
@@ -260,7 +260,7 @@ MUSC890_R_01,MUSC890,R,Mastoidectomy,120,640,4.0,21.333,30.0,EKA,
 MUSC890_R_01,MUSC890,R,Cochleostomy,980,1520,32.667,50.667,30.0,EKA,
 \end{lstlisting}
 
-\noindent \textbf{Export CSV (this video)} expands the segments to a per-frame
+\noindent \textbf{Export (this)} expands the segments to a per-frame
 table \code{<video>\_frames.csv}, ready for model training. The \code{label} column
 holds the segment \code{phase} covering that frame (empty = unlabelled):
 
@@ -272,7 +272,7 @@ frame,time_s,label
 120,4.0,Mastoidectomy
 \end{lstlisting}
 
-\noindent \textbf{Export CSV (all videos)} writes a single
+\noindent \textbf{Export (all)} writes a single
 \code{all\_frames\_labels.csv} in the video folder, with an extra \code{video}
 column covering every video there. Both exports first run the overlap check of
 Section~\ref{sec:overlap}; review mode (Section~\ref{sec:review}) reads either the
@@ -368,7 +368,7 @@ ci-annotator/
     logo.png        # logo + images live next to the app
   annotations/      # created at run time: <video>.csv, <video>_frames.csv
   logs/             # created at run time: <video>.log, _export.log
-  all_frames_labels.csv   # written by Export CSV (all videos)
+  all_frames_labels.csv   # written by Export (all)
 \end{lstlisting}
 
 \end{document}

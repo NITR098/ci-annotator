@@ -304,6 +304,7 @@ class Annotator(QtWidgets.QMainWindow):
         for i, (name, color) in enumerate(LABELS):
             b = QtWidgets.QPushButton(f"{i+1}. {name}")
             b.setCheckable(True)
+            b.setMinimumHeight(30)     # keep text from clipping when the column is crowded
             b.setStyleSheet(self._btn_css(color, False))
             b.clicked.connect(lambda _=False, idx=i: self.set_active_label(idx))
             self.btn_group.addButton(b, i)
@@ -332,10 +333,10 @@ class Annotator(QtWidgets.QMainWindow):
         meta.addRow("annotator:", self.annotator_edit)
         meta.addRow("note:", self.note_edit)
         right.addLayout(meta)
-        self.stats = QtWidgets.QLabel("")
+        self.stats = QtWidgets.QPlainTextEdit()     # scrollable, so a long per-label list fits
+        self.stats.setReadOnly(True)
         self.stats.setStyleSheet("font-family:monospace;font-size:11px;")
-        self.stats.setAlignment(Qt.AlignTop)
-        self.stats.setWordWrap(True)
+        self.stats.setFixedHeight(120)
         right.addWidget(self.stats)
         # action log (this video) — saved to logs/<video>.log
         right.addWidget(QtWidgets.QLabel("log (this video):"))
@@ -344,16 +345,19 @@ class Annotator(QtWidgets.QMainWindow):
         self.log_view.setStyleSheet("font-family:monospace;font-size:10px;")
         self.log_view.setMaximumBlockCount(2000)
         right.addWidget(self.log_view, 1)
-        self.export_btn = QtWidgets.QPushButton("Export CSV (this video)")
-        self.export_all_btn = QtWidgets.QPushButton("Export CSV (all videos)")
+        # export / review controls — side by side (short labels; tooltips give the detail)
+        self.export_btn = QtWidgets.QPushButton("Export (this)")
+        self.export_btn.setToolTip("Export per-frame CSV for this video")
+        self.export_all_btn = QtWidgets.QPushButton("Export (all)")
+        self.export_all_btn.setToolTip("Export per-frame CSV for every video in the folder")
+        self.review_btn = QtWidgets.QPushButton("Review…")
+        self.review_btn.setToolTip("Open any video + labels CSV read-only for quality checking")
         self.export_btn.clicked.connect(lambda: self.export_current())
         self.export_all_btn.clicked.connect(self.export_all)
-        right.addWidget(self.export_btn)
-        right.addWidget(self.export_all_btn)
-        # QC: open any video + any labels CSV read-only, just to watch with the banner
-        self.review_btn = QtWidgets.QPushButton("Open video + CSV (review)…")
         self.review_btn.clicked.connect(self._choose_review)
-        right.addWidget(self.review_btn)
+        exp = QtWidgets.QHBoxLayout()
+        exp.addWidget(self.export_btn); exp.addWidget(self.export_all_btn); exp.addWidget(self.review_btn)
+        right.addLayout(exp)
         mid.addLayout(right, 1)
         root.addLayout(mid, 1)
 
@@ -370,16 +374,17 @@ class Annotator(QtWidgets.QMainWindow):
         self.timeline = Timeline()
         self.timeline.seeked.connect(self.seek)
         self.timeline.edited.connect(self._on_segment_edited)
-        self.timeline.setFixedHeight(48)   # tall enough to grab segment edges for dragging
+        self.timeline.setFixedHeight(30)   # slim track (drag still works; edges are hit-tested by x)
         self._apply_timeline_editable()    # sync the timeline to the default lock state
         root.addWidget(self.timeline)
         self.status = self.statusBar()
         self.set_active_label(0)
 
     def _btn_css(self, color, on):
-        border = "3px solid #111" if on else "1px solid #aaa"
+        # constant border WIDTH (colour changes on select) so the text never reflows/clips
+        border = "2px solid #111" if on else "2px solid #cccccc"
         return (f"QPushButton{{background:{color};color:white;font-weight:bold;"
-                f"border:{border};border-radius:6px;padding:8px;text-align:left;}}")
+                f"border:{border};border-radius:6px;padding:5px 8px;text-align:left;}}")
 
     def _shortcuts(self):
         def sc(key, fn):
@@ -798,7 +803,7 @@ class Annotator(QtWidgets.QMainWindow):
             c = counts[n]
             if c:
                 lines.append(f"{n:<18} {c:>6}  {100*c/self.nframes:4.1f}%")
-        self.stats.setText("\n".join(lines))
+        self.stats.setPlainText("\n".join(lines))
         # done indicator on the current combo entry (skip in review mode: the combo still
         # points at a folder video that this review data does not belong to)
         idx = self.video_box.currentIndex()

@@ -100,10 +100,10 @@ column.
 | File | Contents |
 |------|----------|
 | `annotations/<video>.csv` | segments (auto-saved): `video_id, subject, side, phase, start_frame, end_frame, start_sec, end_sec, fps, annotator, notes` |
-| `<video>_frames.csv` | per-frame labels for one video (**Export CSV (this video)**) |
-| `all_frames_labels.csv` | per-frame labels for every video (**Export CSV (all videos)**) |
+| `<video>_frames.csv` | per-frame labels for one video (**Export (this)**) |
+| `all_frames_labels.csv` | per-frame labels for every video (**Export (all)**) |
 | `logs/<video>.log` | timestamped action log (auto-saved): label changes, mark start/end, deletes, drag edits, video opens, exports |
-| `logs/_export.log` | overlap report from **Export CSV (all videos)** |
+| `logs/_export.log` | overlap report from **Export (all)** |
 
 Per-frame rows are `frame, time_s, label` (empty `label` = unlabeled), ready to
 feed a phase-recognition model.
@@ -114,8 +114,8 @@ between *different* phases. Before either export, the app lists each such
 anyway or cancel. The single-video report goes to that video's `logs/<video>.log`,
 and the all-videos report goes to `logs/_export.log`.
 
-To review labels for quality without changing them, use **Open video + CSV
-(review)**: pick any video and any labels file — a segment CSV or a per-frame CSV,
+To review labels for quality without changing them, use **Review…**: pick any
+video and any labels file — a segment CSV or a per-frame CSV,
 detected automatically — and play it back with the phase banner. Editing and export
 are disabled in this read-only mode.
 
