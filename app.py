@@ -194,7 +194,11 @@ class Annotator(QtWidgets.QMainWindow):
         self.setWindowTitle("CI Phase Annotator")
         if asset("logo.png").exists():
             self.setWindowIcon(QtGui.QIcon(str(asset("logo.png"))))
-        self.resize(1180, 760)
+        # open sized to fit the screen (macOS laptops are shorter than the default 760)
+        scr = QtGui.QGuiApplication.primaryScreen()
+        avail = scr.availableGeometry() if scr else QtCore.QRect(0, 0, 1180, 760)
+        self.resize(min(1180, avail.width()), min(760, avail.height()))
+        self.move(avail.topLeft())
 
         self.video_dir = Path(video_dir)
         self.videos: list[Path] = []
@@ -221,6 +225,8 @@ class Annotator(QtWidgets.QMainWindow):
         central = QtWidgets.QWidget()
         self.setCentralWidget(central)
         root = QtWidgets.QVBoxLayout(central)
+        root.setContentsMargins(8, 6, 8, 6)   # tighter than macOS defaults, so it fits on a laptop
+        root.setSpacing(5)
 
         # top bar: folder + video picker
         top = QtWidgets.QHBoxLayout()
@@ -257,11 +263,12 @@ class Annotator(QtWidgets.QMainWindow):
         mid = QtWidgets.QHBoxLayout()
 
         left = QtWidgets.QVBoxLayout()
+        left.setSpacing(4)
         self.name_lbl = QtWidgets.QLabel("—")
         self.name_lbl.setStyleSheet("font-weight:bold;")
         self.view = QtWidgets.QLabel("Open a folder of videos to begin.")
         self.view.setAlignment(Qt.AlignCenter)
-        self.view.setMinimumSize(640, 380)
+        self.view.setMinimumSize(480, 260)   # can shrink so the window fits a laptop; it still expands
         self.view.setStyleSheet("background:#10242b;color:#ccd;border:1px solid #b8c4ca;")
         self.view.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
         # QC phase banner overlaid on the top of the video (shows the phase at the playhead)
@@ -297,8 +304,10 @@ class Annotator(QtWidgets.QMainWindow):
 
         # right: labeling
         right = QtWidgets.QVBoxLayout()
+        right.setSpacing(5)
         right.addWidget(QtWidgets.QLabel("labeling"))
         grid = QtWidgets.QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0); grid.setHorizontalSpacing(6); grid.setVerticalSpacing(5)
         self.label_btns = []
         self.btn_group = QtWidgets.QButtonGroup(self); self.btn_group.setExclusive(True)
         for i, (name, color) in enumerate(LABELS):
@@ -328,7 +337,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.annotator_edit.setPlaceholderText("initials, e.g. EKA")
         self.note_edit = QtWidgets.QPlainTextEdit()
         self.note_edit.setPlaceholderText("note attached to the next Mark end (multi-line)")
-        self.note_edit.setFixedHeight(72)      # a few lines tall; scrolls when longer, like the log box
+        self.note_edit.setFixedHeight(58)      # a few lines tall; scrolls when longer, like the log box
         self.note_edit.setStyleSheet("font-size:11px;")
         meta.addRow("annotator:", self.annotator_edit)
         meta.addRow("note:", self.note_edit)
@@ -336,7 +345,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.stats = QtWidgets.QPlainTextEdit()     # scrollable, so a long per-label list fits
         self.stats.setReadOnly(True)
         self.stats.setStyleSheet("font-family:monospace;font-size:11px;")
-        self.stats.setFixedHeight(120)
+        self.stats.setFixedHeight(84)
         right.addWidget(self.stats)
         # action log (this video) — saved to logs/<video>.log
         right.addWidget(QtWidgets.QLabel("log (this video):"))
