@@ -83,15 +83,19 @@ LABELS = [
     ("Lubrication",         "#8c6d31"),
     ("Packing",             "#17becf"),
     ("IDLE",                "#bcbd22"),
+    ("Unknown",             "#7f7f7f"),
     ("Hand Occlusion",      "#393b79"),
     ("Blurry",              "#8c564b"),
     ("Junk",                "#e377c2"),
 ]
 ```
 
+`Unknown` is a catch-all for operative activity that is clearly happening but does
+not match a defined phase (jot a **note** describing it, for later triage).
+
 Order sets the button layout and the number-key shortcuts: only the **first nine**
-labels get a `1`–`9` hotkey, so with this list `Hand Occlusion`, `Blurry`, and
-`Junk` are click-only. The per-segment **note** field (right panel) is a multi-line
+labels get a `1`–`9` hotkey, so with this list `Unknown`, `Hand Occlusion`,
+`Blurry`, and `Junk` are click-only. The per-segment **note** field (right panel) is a multi-line
 box that scrolls, so you can jot longer remarks; its text is saved to the `notes`
 column.
 

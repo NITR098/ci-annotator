@@ -21,6 +21,7 @@ LABELS = [
     ("Lubrication",         "#8c6d31"),
     ("Packing",             "#17becf"),
     ("IDLE",                "#bcbd22"),
+    ("Unknown",             "#7f7f7f"),
     ("Hand Occlusion",      "#393b79"),
     ("Blurry",              "#8c564b"),
     ("Junk",                "#e377c2"),

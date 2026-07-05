@@ -224,7 +224,7 @@ The default labels follow the PI-agreed taxonomy and are configured in one place
 (the \code{LABELS} list in \code{core.py}), so names, colours and order can be
 edited without touching the GUI. The list order sets the button layout and the
 number-key shortcuts: only the first nine labels get a \code{1}--\code{9} hotkey,
-so \code{Hand Occlusion}, \code{Blurry} and \code{Junk} are selected by clicking.
+so \code{Unknown}, \code{Hand Occlusion}, \code{Blurry} and \code{Junk} are selected by clicking.
 
 \begin{table}[H]
   \centering\small
@@ -241,9 +241,10 @@ so \code{Hand Occlusion}, \code{Blurry} and \code{Junk} are selected by clicking
     7 & \code{Lubrication} & applying lubricant to the electrode array \\
     8 & \code{Packing} & sealing / packing the array (fascia) \\
     9 & \code{IDLE} & no active operative instrument (transition) \\
-    10 & \code{Hand Occlusion} & the surgeon's hand or finger occludes the operative field \\
-    11 & \code{Blurry} & out-of-focus / motion-blurred frames \\
-    12 & \code{Junk} & off-camera / non-operative frames \\ \bottomrule
+    10 & \code{Unknown} & operative activity that does not match a defined phase (add a note) \\
+    11 & \code{Hand Occlusion} & the surgeon's hand or finger occludes the operative field \\
+    12 & \code{Blurry} & out-of-focus / motion-blurred frames \\
+    13 & \code{Junk} & off-camera / non-operative frames \\ \bottomrule
   \end{tabular}
 \end{table}
 
