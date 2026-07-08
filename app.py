@@ -472,7 +472,7 @@ class Annotator(QtWidgets.QMainWindow):
         ctr = QtWidgets.QHBoxLayout()
         self.b_prev = QtWidgets.QPushButton("|◀ frame")
         self.b_rev = QtWidgets.QPushButton("◀ Play")
-        self.b_play = QtWidgets.QPushButton("▶ Play")
+        self.b_play = QtWidgets.QPushButton("Play ▶")
         self.b_next = QtWidgets.QPushButton("frame ▶|")
         self.b_prev.setToolTip("Step one frame back")
         self.b_next.setToolTip("Step one frame forward")
@@ -820,7 +820,7 @@ class Annotator(QtWidgets.QMainWindow):
 
     def _update_play_buttons(self, playing):
         pause = "⏸︎ Pause"   # VS15 keeps the pause glyph text-style (not emoji) on macOS
-        self.b_play.setText(pause if (playing and self._play_dir > 0) else "▶ Play")
+        self.b_play.setText(pause if (playing and self._play_dir > 0) else "Play ▶")
         self.b_rev.setText(pause if (playing and self._play_dir < 0) else "◀ Play")
 
     def _tick(self):
