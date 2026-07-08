@@ -567,9 +567,15 @@ class Annotator(QtWidgets.QMainWindow):
         # view switch: Overview (single combined bar) | Tracks (one row per phase in use)
         self.view_overview_btn = QtWidgets.QPushButton("Overview")
         self.view_tracks_btn = QtWidgets.QPushButton("Tracks")
+        # custom style (not the native platform button): keeps the pair compact
+        # without macOS clipping the text at small fixed heights
+        seg_css = ("QPushButton{border:1px solid #9fb0b8;background:#f2f5f6;color:#22333a;"
+                   "padding:3px 12px;border-radius:4px;}"
+                   "QPushButton:checked{background:#1c7293;color:white;border-color:#0e4a57;"
+                   "font-weight:bold;}")
         for b in (self.view_overview_btn, self.view_tracks_btn):
             b.setCheckable(True)
-            b.setFixedHeight(20)
+            b.setStyleSheet(seg_css)
         self.view_overview_btn.setChecked(True)      # default page: Overview
         self._tl_group = QtWidgets.QButtonGroup(self)
         self._tl_group.setExclusive(True)
