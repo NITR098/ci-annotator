@@ -58,9 +58,11 @@ The **lock annotations** checkbox (next to the timeline) is **on by default**, s
 phase can't be nudged by accident: dragging is off while click-to-seek and marking
 (S/E) keep working — in both views. Untick it when you want to drag-edit a boundary.
 
-**Playback:** **▶ Play** runs the video forward and **◀ Play** runs it in reverse —
-both step by the *step* size at the video's frame rate. Pressing a button while it is
-playing pauses; pressing the other flips the direction.
+**Playback:** the controls sit in a 2×2 pad — **◀ Play / ▶ Play** on top run the
+video in reverse / forward, stepping by the *step* size at the video's frame rate;
+**◀| frame / frame |▶** below step a single frame (the triangle-against-bar marks
+the single-step buttons). Pressing a Play button while it is playing pauses;
+pressing the other flips the direction.
 
 A color-coded **phase banner** across the top of the video names the current phase
 as it plays; toggle it with the *phase banner* checkbox. It is handy for

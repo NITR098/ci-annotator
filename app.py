@@ -466,12 +466,18 @@ class Annotator(QtWidgets.QMainWindow):
         self.banner = QtWidgets.QLabel(self.view)
         self.banner.setAlignment(Qt.AlignCenter)
         self.banner.hide()
-        # playback controls
+        # playback controls: a 2x2 pad — Play row on top, single-frame steps below.
+        # Frame steps use a triangle-against-bar glyph so they read differently
+        # from the plain solid triangles on the continuous Play buttons.
         ctr = QtWidgets.QHBoxLayout()
-        self.b_prev = QtWidgets.QPushButton("◀ frame")
+        self.b_prev = QtWidgets.QPushButton("◀| frame")
         self.b_rev = QtWidgets.QPushButton("◀ Play")
         self.b_play = QtWidgets.QPushButton("▶ Play")
-        self.b_next = QtWidgets.QPushButton("frame ▶")
+        self.b_next = QtWidgets.QPushButton("frame |▶")
+        self.b_prev.setToolTip("Step one frame back")
+        self.b_next.setToolTip("Step one frame forward")
+        self.b_rev.setToolTip("Play in reverse (step size at video fps)")
+        self.b_play.setToolTip("Play forward (step size at video fps)")
         self.b_prev.clicked.connect(lambda: self.seek(self.cur - 1))
         self.b_next.clicked.connect(lambda: self.seek(self.cur + 1))
         self.b_play.clicked.connect(self.toggle_play)
@@ -480,7 +486,12 @@ class Annotator(QtWidgets.QMainWindow):
         self.step_box.setPrefix("step ")
         self.banner_chk = QtWidgets.QCheckBox("phase banner"); self.banner_chk.setChecked(True)
         self.banner_chk.toggled.connect(self._toggle_banner)
-        ctr.addWidget(self.b_prev); ctr.addWidget(self.b_rev); ctr.addWidget(self.b_play); ctr.addWidget(self.b_next)
+        pad = QtWidgets.QGridLayout()
+        pad.setContentsMargins(0, 0, 0, 0)
+        pad.setHorizontalSpacing(4); pad.setVerticalSpacing(3)
+        pad.addWidget(self.b_rev, 0, 0); pad.addWidget(self.b_play, 0, 1)
+        pad.addWidget(self.b_prev, 1, 0); pad.addWidget(self.b_next, 1, 1)
+        ctr.addLayout(pad)
         ctr.addWidget(self.step_box); ctr.addWidget(self.banner_chk); ctr.addStretch(1)
         self.frame_lbl = QtWidgets.QLabel("0 / 0")
         ctr.addWidget(self.frame_lbl)
@@ -808,8 +819,9 @@ class Annotator(QtWidgets.QMainWindow):
         self._update_play_buttons(playing=False)
 
     def _update_play_buttons(self, playing):
-        self.b_play.setText("⏸ Pause" if (playing and self._play_dir > 0) else "▶ Play")
-        self.b_rev.setText("⏸ Pause" if (playing and self._play_dir < 0) else "◀ Play")
+        pause = "⏸︎ Pause"   # VS15 keeps the pause glyph text-style (not emoji) on macOS
+        self.b_play.setText(pause if (playing and self._play_dir > 0) else "▶ Play")
+        self.b_rev.setText(pause if (playing and self._play_dir < 0) else "◀ Play")
 
     def _tick(self):
         nxt = self.cur + self._play_dir * self.step_box.value()
