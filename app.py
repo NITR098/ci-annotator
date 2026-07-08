@@ -569,10 +569,11 @@ class Annotator(QtWidgets.QMainWindow):
         self.view_tracks_btn = QtWidgets.QPushButton("Tracks")
         # custom style (not the native platform button): keeps the pair compact
         # without macOS clipping the text at small fixed heights
+        # constant font metrics in both states (bold throughout) so the text never
+        # reflows/clips when the checked state switches — only the colours change
         seg_css = ("QPushButton{border:1px solid #9fb0b8;background:#f2f5f6;color:#22333a;"
-                   "padding:3px 12px;border-radius:4px;}"
-                   "QPushButton:checked{background:#1c7293;color:white;border-color:#0e4a57;"
-                   "font-weight:bold;}")
+                   "padding:3px 12px;border-radius:4px;font-weight:bold;}"
+                   "QPushButton:checked{background:#1c7293;color:white;border-color:#0e4a57;}")
         for b in (self.view_overview_btn, self.view_tracks_btn):
             b.setCheckable(True)
             b.setStyleSheet(seg_css)
