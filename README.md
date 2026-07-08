@@ -47,9 +47,16 @@ folded into a single entry automatically — so marking `1`–`516` then `517`�
 for one phase becomes one `1`–`600` row (any notes are joined). A gap between them,
 or a *different* label, is kept separate.
 
+The timeline has two switchable views (**Overview | Tracks** buttons above it):
+**Overview** is the compact single bar; **Tracks** gives each phase *in use* its own
+row (name + color chip on the left), adding a row the first time you mark a new
+phase and scrolling when there are more rows than fit. Overlapping phases appear as
+stacked bars on their own rows, so edits are easy to see and grab — dragging in a
+row edits exactly that phase, even where phases overlap.
+
 The **lock annotations** checkbox (next to the timeline) is **on by default**, so a
 phase can't be nudged by accident: dragging is off while click-to-seek and marking
-(S/E) keep working. Untick it when you want to drag-edit a boundary.
+(S/E) keep working — in both views. Untick it when you want to drag-edit a boundary.
 
 **Playback:** **▶ Play** runs the video forward and **◀ Play** runs it in reverse —
 both step by the *step* size at the video's frame rate. Pressing a button while it is

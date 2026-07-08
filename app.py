@@ -138,14 +138,17 @@ class Timeline(QtWidgets.QWidget):
     def mousePressEvent(self, ev):
         # Record the press; whether it becomes a drag (edit) or a click (seek) is
         # decided by how far the mouse moves before release.
+        if ev.button() != Qt.LeftButton:             # a stray right/middle click must not clobber a drag
+            return
         x = ev.position().x()
         hit = self._hit(x) if self.editable else None
         self._press = {"x": x, "hit": hit, "moved": False}
         if hit is not None:
             idx, mode = hit
             seg = self.segments[idx]
-            self._press.update({"idx": idx, "mode": mode, "orig_s": int(seg[0]),
-                                "orig_e": int(seg[1]), "press_f": self._frame_at(x)})
+            self._press.update({"idx": idx, "mode": mode, "seg": seg,
+                                "orig_s": int(seg[0]), "orig_e": int(seg[1]),
+                                "press_f": self._frame_at(x)})
 
     def mouseMoveEvent(self, ev):
         x = ev.position().x()
@@ -162,6 +165,9 @@ class Timeline(QtWidgets.QWidget):
         p["moved"] = True
         if p["hit"] is None:
             return                                   # dragging bare track -> resolve as a seek on release
+        if p["idx"] >= len(self.segments) or self.segments[p["idx"]] is not p["seg"]:
+            self._press = None                       # list changed under us mid-drag -> abandon safely
+            return
         seg = self.segments[p["idx"]]
         f = self._frame_at(x)
         if p["mode"] == "L":
@@ -175,12 +181,197 @@ class Timeline(QtWidgets.QWidget):
         self.update()
 
     def mouseReleaseEvent(self, ev):
+        if ev.button() != Qt.LeftButton:             # ignore right/middle releases entirely
+            return
         p, self._press = self._press, None
         if p is None:
             return
         if not p["moved"] or p["hit"] is None:       # a plain click (or bare-track drag) -> seek
             self.seeked.emit(self._frame_at(ev.position().x()))
             return
+        if p["idx"] >= len(self.segments) or self.segments[p["idx"]] is not p["seg"]:
+            return                                   # list changed under us mid-drag -> nothing to commit
+        seg = self.segments[p["idx"]]
+        new_s, new_e = int(seg[0]), int(seg[1])
+        if (new_s, new_e) != (p["orig_s"], p["orig_e"]):
+            self.edited.emit(seg[2], p["orig_s"], p["orig_e"], new_s, new_e)
+
+
+# ------------------------------------------------- per-phase track timeline
+class TrackTimeline(QtWidgets.QWidget):
+    """The 'Tracks' page: one row per phase in use (taxonomy order), each drawing
+    only that phase's segments, so coverage, progress, and cross-phase overlaps are
+    visible at a glance. Lives inside a QScrollArea and grows a row whenever a new
+    phase is first marked. Same semantics as the Overview bar: click seeks, dragging
+    a bar's edge/body edits it (scoped to the row's phase), `editable` gates editing.
+    """
+    seeked = QtCore.Signal(int)
+    edited = QtCore.Signal(str, int, int, int, int)   # label, old_s, old_e, new_s, new_e
+
+    ROW_H = 22                           # height of one phase row
+    GUTTER = 110                         # left gutter for the colour chip + phase name
+    EDGE_PX = 6                          # grab zone (px) around a segment's start/end
+    DRAG_THRESH = 3                      # min px of motion before a press becomes a drag
+
+    def __init__(self):
+        super().__init__()
+        self.setMouseTracking(True)      # so hover can show resize / move cursors
+        self.nframes = 1
+        self.segments: list[list] = []
+        self.cur = 0
+        self.pending = None
+        self.editable = True             # gated by the lock checkbox / review mode
+        self._press = None               # press/drag state; see mousePressEvent
+        self.rows: list[str] = []        # labels in use, taxonomy order
+
+    def set_state(self, nframes, segments, cur, pending):
+        self.nframes = max(1, nframes)
+        self.segments = segments
+        self.cur = cur
+        self.pending = pending
+        used = {s[2] for s in segments}
+        rows = [n for n in LABEL_NAMES if n in used]
+        # legacy labels from old CSVs that aren't in the current taxonomy: append
+        rows += [l for l in dict.fromkeys(s[2] for s in segments) if l not in LABEL_NAMES]
+        if rows != self.rows:
+            self.rows = rows
+            self.setMinimumHeight(max(1, len(rows)) * self.ROW_H)  # drives the scrollbar
+        self.update()
+
+    def row_y(self, label):
+        """Top y of a label's row (for auto-scroll), or None if it has no row."""
+        try:
+            return self.rows.index(label) * self.ROW_H
+        except ValueError:
+            return None
+
+    # ---- geometry ----
+    def _track_w(self):
+        return max(1, self.width() - self.GUTTER)
+
+    def _x(self, frame):
+        return self.GUTTER + int(frame / self.nframes * self._track_w())
+
+    def _frame_at(self, x):
+        f = int((x - self.GUTTER) / self._track_w() * self.nframes)
+        return max(0, min(self.nframes - 1, f))
+
+    def _hit(self, x, y):
+        """(segment index, mode) under the cursor, or None. Row-scoped: only the
+        row's own phase is considered, so overlapping phases stay individually
+        grabbable (each on its own row)."""
+        row = int(y // self.ROW_H)
+        if not (0 <= row < len(self.rows)):
+            return None
+        lab = self.rows[row]
+        for idx in reversed(range(len(self.segments))):
+            seg = self.segments[idx]
+            if seg[2] != lab:
+                continue
+            x0, x1 = self._x(int(seg[0])), self._x(int(seg[1]) + 1)
+            if x0 - self.EDGE_PX <= x <= x1 + self.EDGE_PX:
+                if abs(x - x0) <= self.EDGE_PX:
+                    return idx, 'L'
+                if abs(x - x1) <= self.EDGE_PX:
+                    return idx, 'R'
+                if x0 <= x <= x1:
+                    return idx, 'move'
+        return None
+
+    def paintEvent(self, _):
+        p = QtGui.QPainter(self)
+        p.setRenderHint(QtGui.QPainter.Antialiasing, False)
+        w, h = self.width(), self.height()
+        p.fillRect(0, 0, w, h, QtGui.QColor(UNLABELED))
+        p.fillRect(0, 0, self.GUTTER, h, QtGui.QColor("#f2f5f6"))
+        font = p.font(); font.setPointSize(8); p.setFont(font)
+        if not self.rows:
+            p.setPen(QtGui.QPen(QtGui.QColor("#7a8a91")))
+            p.drawText(self.GUTTER + 8, 0, w - self.GUTTER - 8, self.ROW_H,
+                       Qt.AlignVCenter | Qt.AlignLeft, "no phases marked yet")
+        for i, lab in enumerate(self.rows):
+            y = i * self.ROW_H
+            p.setPen(QtGui.QPen(QtGui.QColor("#d0d8dc"), 1))               # row separator
+            p.drawLine(0, y + self.ROW_H - 1, w, y + self.ROW_H - 1)
+            p.fillRect(6, y + (self.ROW_H - 10) // 2, 10, 10,              # colour chip
+                       QtGui.QColor(LABEL_COLOR.get(lab, "#888888")))
+            p.setPen(QtGui.QPen(QtGui.QColor("#22333a")))
+            p.drawText(20, y, self.GUTTER - 24, self.ROW_H, Qt.AlignVCenter | Qt.AlignLeft, lab)
+            for s, e, l, *_ in self.segments:                              # this row's segments
+                if l != lab:
+                    continue
+                x0, x1 = self._x(int(s)), self._x(int(e) + 1)
+                p.fillRect(x0, y + 3, max(1, x1 - x0), self.ROW_H - 7,
+                           QtGui.QColor(LABEL_COLOR.get(lab, "#888888")))
+        if self.pending is not None:                                       # pending start marker
+            x = self._x(self.pending)
+            p.setPen(QtGui.QPen(QtGui.QColor("#111111"), 1, Qt.DashLine))
+            p.drawLine(x, 0, x, h)
+        x = self._x(self.cur)                                              # playhead
+        p.setPen(QtGui.QPen(QtGui.QColor("#d62728"), 2))
+        p.drawLine(x, 0, x, h)
+        p.setPen(QtGui.QPen(QtGui.QColor("#b8c4ca"), 1))                   # divider + border
+        p.drawLine(self.GUTTER, 0, self.GUTTER, h)
+        p.drawRect(0, 0, w - 1, h - 1)
+        p.end()
+
+    def mousePressEvent(self, ev):
+        if ev.button() != Qt.LeftButton:             # a stray right/middle click must not clobber a drag
+            return
+        x, y = ev.position().x(), ev.position().y()
+        if x < self.GUTTER:                          # presses in the name gutter do nothing
+            self._press = None
+            return
+        hit = self._hit(x, y) if self.editable else None
+        self._press = {"x": x, "hit": hit, "moved": False}
+        if hit is not None:
+            idx, mode = hit
+            seg = self.segments[idx]
+            self._press.update({"idx": idx, "mode": mode, "seg": seg,
+                                "orig_s": int(seg[0]), "orig_e": int(seg[1]),
+                                "press_f": self._frame_at(x)})
+
+    def mouseMoveEvent(self, ev):
+        x, y = ev.position().x(), ev.position().y()
+        p = self._press
+        if p is None:                                # hover: hint the available action
+            hit = self._hit(x, y) if (self.editable and x >= self.GUTTER) else None
+            if hit is None:
+                self.unsetCursor()
+            else:
+                self.setCursor(Qt.SizeHorCursor if hit[1] in ("L", "R") else Qt.OpenHandCursor)
+            return
+        if not p["moved"] and abs(x - p["x"]) <= self.DRAG_THRESH:
+            return                                   # still within click tolerance, not a drag
+        p["moved"] = True
+        if p["hit"] is None:
+            return                                   # dragging bare track -> resolve as a seek on release
+        if p["idx"] >= len(self.segments) or self.segments[p["idx"]] is not p["seg"]:
+            self._press = None                       # list changed under us mid-drag -> abandon safely
+            return
+        seg = self.segments[p["idx"]]
+        f = self._frame_at(x)
+        if p["mode"] == "L":
+            seg[0] = min(f, seg[1])
+        elif p["mode"] == "R":
+            seg[1] = max(f, seg[0])
+        else:                                        # move, preserving length (capped to the video)
+            length = min(p["orig_e"] - p["orig_s"], self.nframes - 1)
+            new_s = max(0, min(self.nframes - 1 - length, p["orig_s"] + (f - p["press_f"])))
+            seg[0], seg[1] = new_s, new_s + length
+        self.update()
+
+    def mouseReleaseEvent(self, ev):
+        if ev.button() != Qt.LeftButton:             # ignore right/middle releases entirely
+            return
+        p, self._press = self._press, None
+        if p is None:
+            return
+        if not p["moved"] or p["hit"] is None:       # a plain click (or bare-track drag) -> seek
+            self.seeked.emit(self._frame_at(ev.position().x()))
+            return
+        if p["idx"] >= len(self.segments) or self.segments[p["idx"]] is not p["seg"]:
+            return                                   # list changed under us mid-drag -> nothing to commit
         seg = self.segments[p["idx"]]
         new_s, new_e = int(seg[0]), int(seg[1])
         if (new_s, new_e) != (p["orig_s"], p["orig_e"]):
@@ -373,6 +564,21 @@ class Annotator(QtWidgets.QMainWindow):
         # bottom: timeline (with a lock to prevent accidental drag-edits)
         tl_head = QtWidgets.QHBoxLayout()
         tl_head.addWidget(QtWidgets.QLabel("phase annotations (colored = labeled, gray = remaining):"))
+        # view switch: Overview (single combined bar) | Tracks (one row per phase in use)
+        self.view_overview_btn = QtWidgets.QPushButton("Overview")
+        self.view_tracks_btn = QtWidgets.QPushButton("Tracks")
+        for b in (self.view_overview_btn, self.view_tracks_btn):
+            b.setCheckable(True)
+            b.setFixedHeight(20)
+        self.view_overview_btn.setChecked(True)      # default page: Overview
+        self._tl_group = QtWidgets.QButtonGroup(self)
+        self._tl_group.setExclusive(True)
+        self._tl_group.addButton(self.view_overview_btn, 0)
+        self._tl_group.addButton(self.view_tracks_btn, 1)
+        self._tl_group.idClicked.connect(self._switch_timeline_page)
+        tl_head.addSpacing(10)
+        tl_head.addWidget(self.view_overview_btn)
+        tl_head.addWidget(self.view_tracks_btn)
         tl_head.addStretch(1)
         self.lock_chk = QtWidgets.QCheckBox("lock annotations")
         self.lock_chk.setToolTip("Prevent dragging phases on the timeline (clicking still seeks)")
@@ -384,10 +590,40 @@ class Annotator(QtWidgets.QMainWindow):
         self.timeline.seeked.connect(self.seek)
         self.timeline.edited.connect(self._on_segment_edited)
         self.timeline.setFixedHeight(30)   # slim track (drag still works; edges are hit-tested by x)
-        self._apply_timeline_editable()    # sync the timeline to the default lock state
-        root.addWidget(self.timeline)
+        self.tracks = TrackTimeline()
+        self.tracks.seeked.connect(self.seek)
+        self.tracks.edited.connect(self._on_segment_edited)
+        self._tracks_scroll = QtWidgets.QScrollArea()
+        self._tracks_scroll.setWidget(self.tracks)
+        self._tracks_scroll.setWidgetResizable(True)   # width follows; height scrolls past the viewport
+        self._tracks_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._tracks_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+        self.tl_stack = QtWidgets.QStackedWidget()
+        self.tl_stack.addWidget(self.timeline)         # page 0: Overview
+        self.tl_stack.addWidget(self._tracks_scroll)   # page 1: Tracks
+        self.tl_stack.setFixedHeight(30)               # Overview height; grows on the Tracks page
+        self._apply_timeline_editable()    # sync both views to the default lock state
+        root.addWidget(self.tl_stack)
         self.status = self.statusBar()
         self.set_active_label(0)
+
+    TRACKS_VIEW_H = 96                 # Tracks page viewport (~4 rows); scrolls beyond that
+
+    def _switch_timeline_page(self, idx):
+        self.tl_stack.setCurrentIndex(idx)
+        self.tl_stack.setFixedHeight(30 if idx == 0 else self.TRACKS_VIEW_H)
+        self._set_tl_state()           # repaint the newly shown page with the current state
+
+    def _set_tl_state(self):
+        self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
+        self.tracks.set_state(self.nframes, self.segments, self.cur, self.pending)
+
+    def _scroll_to_label(self, label):
+        """Bring a phase's row into view on the Tracks page (no-op if it has no row)."""
+        y = self.tracks.row_y(label)
+        if y is not None:
+            self._tracks_scroll.ensureVisible(0, y + TrackTimeline.ROW_H // 2,
+                                              0, TrackTimeline.ROW_H)
 
     def _btn_css(self, color, on):
         # constant border WIDTH (colour changes on select) so the text never reflows/clips
@@ -419,6 +655,9 @@ class Annotator(QtWidgets.QMainWindow):
         if isinstance(w, QtWidgets.QLineEdit):
             return
         if isinstance(w, QtWidgets.QPlainTextEdit) and not w.isReadOnly():
+            return
+        # ...and don't let them mutate the segments list while a timeline drag is live
+        if self.timeline._press is not None or self.tracks._press is not None:
             return
         fn()
 
@@ -532,7 +771,7 @@ class Annotator(QtWidgets.QMainWindow):
         t = i / self.fps if self.fps else 0
         self.frame_lbl.setText(f"{i} / {self.nframes}   ({t:5.1f}s)")   # index / total (matches stats)
         self.slider.blockSignals(True); self.slider.setValue(i); self.slider.blockSignals(False)
-        self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
+        self._set_tl_state()
         self._update_banner()
         return True
 
@@ -586,7 +825,9 @@ class Annotator(QtWidgets.QMainWindow):
 
     def _apply_timeline_editable(self):
         # editable only when NOT in review mode and NOT locked
-        self.timeline.editable = (not self.review_mode) and (not self.lock_chk.isChecked())
+        editable = (not self.review_mode) and (not self.lock_chk.isChecked())
+        self.timeline.editable = editable
+        self.tracks.editable = editable
 
     def _phase_at(self, i) -> str:
         """Phase covering frame i; last match in start-sorted order wins (== expand_segments)."""
@@ -754,7 +995,7 @@ class Annotator(QtWidgets.QMainWindow):
             return
         self.pending = self.cur
         self.status.showMessage(f"Recording '{LABEL_NAMES[self.active_idx]}' from frame {self.cur} … press E at the end")
-        self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
+        self._set_tl_state()
         self._log(f"mark start @ frame {self.cur} ({self.cur / self.fps:.1f}s)  label={LABEL_NAMES[self.active_idx]}")
 
     def mark_end(self):
@@ -773,6 +1014,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.note_edit.clear()
         self._save_segments()
         self.refresh()
+        self._scroll_to_label(LABEL_NAMES[self.active_idx])   # bring the row into view on Tracks
         self.status.showMessage(f"Added {LABEL_NAMES[self.active_idx]}: {s}-{e}"
                                 + ("  (merged with an adjacent same-label span)" if merged else ""))
         note_1line = note.replace("\n", " ")   # keep the action log to one line per entry
@@ -798,7 +1040,7 @@ class Annotator(QtWidgets.QMainWindow):
         return expand_segments(self.segments, self.nframes)
 
     def refresh(self):
-        self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
+        self._set_tl_state()
         # stats — count unique painted frames (matches the exported per-frame labels,
         # so overlapping segments can't inflate the totals past 100%)
         counts = {n: 0 for n in LABEL_NAMES}

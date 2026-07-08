@@ -123,10 +123,14 @@ The window follows the agreed sketch:
   \textbf{Export (this)}, \textbf{Export (all)} and \textbf{Review\ldots} buttons,
   the last opening any video and labels file read-only for quality checking
   (Section~\ref{sec:review}).
-  \item \textbf{Timeline (bottom)} -- a horizontal track where labelled spans
-  are drawn in each phase's colour and the remainder stays grey; a red playhead
-  shows the current position. Clicking the track seeks; a segment's start and end
-  can be adjusted by dragging it (Section~\ref{sec:editing}).
+  \item \textbf{Timeline (bottom)} -- two switchable views
+  (\textbf{Overview~$\mid$~Tracks} buttons). \emph{Overview} is a compact single
+  track: labelled spans in each phase's colour over grey, with a red playhead.
+  \emph{Tracks} gives every phase in use its own row (colour chip + name in a left
+  gutter), adding a row the first time a phase is marked and scrolling when rows
+  outgrow the viewport --- overlapping phases appear as stacked bars, so progress and
+  conflicts are visible per phase. In both views clicking seeks and a segment's start
+  and end can be adjusted by dragging it (Section~\ref{sec:editing}).
 \end{itemize}
 
 \begin{figure}[H]
@@ -184,8 +188,9 @@ segment's left or right edge the cursor becomes a resize handle, and dragging th
 edge moves the corresponding boundary (kept within the video and never crossing the
 segment's other edge); dragging the body of a segment shifts the whole span while
 keeping its length. A press only becomes a drag once the pointer moves a few pixels,
-so a plain click still seeks. Every edit snaps to whole frames, auto-saves to
-\code{annotations/<video>.csv}, and is recorded in the log. Two spans of the
+so a plain click still seeks. On the Tracks view each phase is grabbed on its own
+row, which disambiguates overlapping phases. Every edit snaps to whole frames,
+auto-saves to \code{annotations/<video>.csv}, and is recorded in the log. Two spans of the
 \emph{same} phase that touch or overlap (no gap between them) are folded into one
 entry automatically, whether created by marking or by dragging, so re-marking a phase
 in pieces yields a single row (any notes are joined). Dragging a span across one of a
@@ -291,12 +296,15 @@ audited after the fact.
   (\code{VideoCapture}), converted BGR\,$\rightarrow$\,RGB and shown as a
   \code{QPixmap}; seeking uses \code{CAP\_PROP\_POS\_FRAMES} so any frame is
   directly addressable.
-  \item \textbf{Timeline.} A custom \code{QWidget} paints each segment as a
-  coloured rectangle proportional to \code{[start,end]/nframes} over a grey
-  background, plus a playhead. A press is hit-tested against each segment's edges
-  and body: an edge begins a resize, and the body begins a move. Empty track seeks,
-  as does a press that never moves past a small threshold, mapping the x-position
-  back to a frame.
+  \item \textbf{Timeline.} Two custom \code{QWidget}s behind a stacked page switch.
+  The Overview bar paints each segment as a coloured rectangle proportional to
+  \code{[start,end]/nframes} over a grey background, plus a playhead. The Tracks view
+  lays one row per phase in use inside a scroll area, drawing only that phase's
+  segments per row, and hit-tests presses row-first --- so a drag targets exactly the
+  row's phase even where phases overlap. In both, an edge press begins a resize, a
+  body press begins a move, and empty track (or a press that never moves past a small
+  threshold) seeks by mapping the x-position back to a frame. Both views render the
+  same state and emit the same seek/edit signals.
   \item \textbf{Playback.} A single \code{QTimer} steps the frame by the chosen step
   at an interval derived from the video's fps; a direction flag lets the one timer
   drive forward (\textbf{$\blacktriangleright$ Play}) or reverse
