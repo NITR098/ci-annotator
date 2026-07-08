@@ -4,9 +4,10 @@ A simple desktop app to label cochlear-implant surgery **phases** on video and
 export per-frame CSV labels. Built with **PySide6 (Qt)** + OpenCV.
 
 Layout (matches the design sketch): video picker on top, current frame on the
-left with play / reverse-play / prev / next + a frame slider, a grid of phase-label buttons on
-the right (*labeling*), and a colored **timeline** at the bottom — labeled spans
-are colored, the remaining is gray — plus live statistics and CSV export.
+left with a 2×2 playback pad (reverse/forward play, single-frame steps) + a frame
+slider, a grid of phase-label buttons on the right (*labeling*), and a **timeline**
+at the bottom with two views — a compact colored Overview bar and a per-phase
+Tracks view — plus live statistics and CSV export.
 
 ![The CI Phase Annotator interface (standalone Windows build)](assets/app_screenshot.png)
 

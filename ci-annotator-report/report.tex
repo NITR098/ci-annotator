@@ -308,7 +308,7 @@ audited after the fact.
   same state and emit the same seek/edit signals.
   \item \textbf{Playback.} A single \code{QTimer} steps the frame by the chosen step
   at an interval derived from the video's fps; a direction flag lets the one timer
-  drive forward (\textbf{$\blacktriangleright$ Play}) or reverse
+  drive forward (\textbf{Play $\blacktriangleright$}) or reverse
   (\textbf{$\blacktriangleleft$ Play}) playback, stopping at either end of the stream.
   \item \textbf{Persistence.} Segments are written on every change and on video
   switch or window close. Writes are keyed to the \emph{loaded} video, not the
