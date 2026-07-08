@@ -208,7 +208,7 @@ class TrackTimeline(QtWidgets.QWidget):
     seeked = QtCore.Signal(int)
     edited = QtCore.Signal(str, int, int, int, int)   # label, old_s, old_e, new_s, new_e
 
-    ROW_H = 22                           # height of one phase row
+    ROW_H = 26                           # height of one phase row
     GUTTER = 110                         # left gutter for the colour chip + phase name
     EDGE_PX = 6                          # grab zone (px) around a segment's start/end
     DRAG_THRESH = 3                      # min px of motion before a press becomes a drag
@@ -459,7 +459,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.name_lbl.setStyleSheet("font-weight:bold;")
         self.view = QtWidgets.QLabel("Open a folder of videos to begin.")
         self.view.setAlignment(Qt.AlignCenter)
-        self.view.setMinimumSize(480, 260)   # can shrink so the window fits a laptop; it still expands
+        self.view.setMinimumSize(440, 240)   # can shrink so the window fits a laptop; it still expands
         self.view.setStyleSheet("background:#10242b;color:#ccd;border:1px solid #b8c4ca;")
         self.view.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Expanding)
         # QC phase banner overlaid on the top of the video (shows the phase at the playhead)
@@ -589,7 +589,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.timeline = Timeline()
         self.timeline.seeked.connect(self.seek)
         self.timeline.edited.connect(self._on_segment_edited)
-        self.timeline.setFixedHeight(30)   # slim track (drag still works; edges are hit-tested by x)
+        self.timeline.setFixedHeight(self.OVERVIEW_VIEW_H)
         self.tracks = TrackTimeline()
         self.tracks.seeked.connect(self.seek)
         self.tracks.edited.connect(self._on_segment_edited)
@@ -601,17 +601,18 @@ class Annotator(QtWidgets.QMainWindow):
         self.tl_stack = QtWidgets.QStackedWidget()
         self.tl_stack.addWidget(self.timeline)         # page 0: Overview
         self.tl_stack.addWidget(self._tracks_scroll)   # page 1: Tracks
-        self.tl_stack.setFixedHeight(30)               # Overview height; grows on the Tracks page
+        self.tl_stack.setFixedHeight(self.OVERVIEW_VIEW_H)   # grows on the Tracks page
         self._apply_timeline_editable()    # sync both views to the default lock state
         root.addWidget(self.tl_stack)
         self.status = self.statusBar()
         self.set_active_label(0)
 
-    TRACKS_VIEW_H = 96                 # Tracks page viewport (~4 rows); scrolls beyond that
+    OVERVIEW_VIEW_H = 46               # Overview bar height
+    TRACKS_VIEW_H = 110                # Tracks page viewport (~4 rows); scrolls beyond that
 
     def _switch_timeline_page(self, idx):
         self.tl_stack.setCurrentIndex(idx)
-        self.tl_stack.setFixedHeight(30 if idx == 0 else self.TRACKS_VIEW_H)
+        self.tl_stack.setFixedHeight(self.OVERVIEW_VIEW_H if idx == 0 else self.TRACKS_VIEW_H)
         self._set_tl_state()           # repaint the newly shown page with the current state
 
     def _set_tl_state(self):
