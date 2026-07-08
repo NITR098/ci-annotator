@@ -60,7 +60,7 @@ phase can't be nudged by accident: dragging is off while click-to-seek and marki
 
 **Playback:** the controls sit in a 2×2 pad — **◀ Play / ▶ Play** on top run the
 video in reverse / forward, stepping by the *step* size at the video's frame rate;
-**◀| frame / frame |▶** below step a single frame (the triangle-against-bar marks
+**|◀ frame / frame ▶|** below step a single frame (the triangle-against-bar marks
 the single-step buttons). Pressing a Play button while it is playing pauses;
 pressing the other flips the direction.
 

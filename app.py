@@ -470,10 +470,10 @@ class Annotator(QtWidgets.QMainWindow):
         # Frame steps use a triangle-against-bar glyph so they read differently
         # from the plain solid triangles on the continuous Play buttons.
         ctr = QtWidgets.QHBoxLayout()
-        self.b_prev = QtWidgets.QPushButton("◀| frame")
+        self.b_prev = QtWidgets.QPushButton("|◀ frame")
         self.b_rev = QtWidgets.QPushButton("◀ Play")
         self.b_play = QtWidgets.QPushButton("▶ Play")
-        self.b_next = QtWidgets.QPushButton("frame |▶")
+        self.b_next = QtWidgets.QPushButton("frame ▶|")
         self.b_prev.setToolTip("Step one frame back")
         self.b_next.setToolTip("Step one frame forward")
         self.b_rev.setToolTip("Play in reverse (step size at video fps)")
