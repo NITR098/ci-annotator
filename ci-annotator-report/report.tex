@@ -190,7 +190,13 @@ edge moves the corresponding boundary (kept within the video and never crossing 
 segment's other edge); dragging the body of a segment shifts the whole span while
 keeping its length. A press only becomes a drag once the pointer moves a few pixels,
 so a plain click still seeks. On the Tracks view each phase is grabbed on its own
-row, which disambiguates overlapping phases. Every edit snaps to whole frames,
+row, which disambiguates overlapping phases. As a dragged boundary comes within a few
+pixels of exactly meeting a neighbouring span, it \emph{magnetically snaps} to sit
+flush against it and a bright green seam is drawn at the contact point --- signalling
+that the two phases are adjacent with no shared frame, so neither one's labels are
+overwritten. Snapping to a clean touch is what makes exact adjacency reachable at all
+when many frames map to a single pixel; sliding a little further overshoots the snap
+for a deliberate gap or overlap. Every edit snaps to whole frames,
 auto-saves to \code{annotations/<video>.csv}, and is recorded in the log. Two spans of the
 \emph{same} phase that touch or overlap (no gap between them) are folded into one
 entry automatically, whether created by marking or by dragging, so re-marking a phase

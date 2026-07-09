@@ -40,6 +40,11 @@ your video folder.
    end and press **E** (*Mark end*) — a colored segment is added to the timeline.
 4. Fix a segment without redoing it: drag its **edge** to move a boundary, or its
    **body** to slide the whole span. A plain click on the timeline still seeks.
+   As a dragged phase comes within a few pixels of exactly meeting a neighbor, it
+   **snaps** to sit flush against it and a **bright green seam** lights up at the
+   contact point — your cue that the two phases are touching with *no overlap*, so
+   neither one's frames get overwritten. (Slide a bit further to overshoot the snap
+   if you actually want a gap or an overlap.)
    For a precise fix — or to clean up an accidental overlap that is too thin to
    grab by dragging — click **Edit spans…** (above the timeline) and type the exact
    start/end frames per phase in a table (add/delete rows too). It shows a live
