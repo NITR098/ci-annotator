@@ -66,6 +66,7 @@ class Timeline(QtWidgets.QWidget):
     """
     seeked = QtCore.Signal(int)
     edited = QtCore.Signal(str, int, int, int, int)   # label, old_s, old_e, new_s, new_e
+    relabelRequested = QtCore.Signal(int, QtCore.QPoint)   # segment index, global menu pos
 
     EDGE_PX = 6                          # grab zone (px) around a segment's start/end
     DRAG_THRESH = 3                      # min px of motion before a press becomes a drag (vs a click)
@@ -196,6 +197,17 @@ class Timeline(QtWidgets.QWidget):
         if (new_s, new_e) != (p["orig_s"], p["orig_e"]):
             self.edited.emit(seg[2], p["orig_s"], p["orig_e"], new_s, new_e)
 
+    def contextMenuEvent(self, ev):
+        if self._press is not None:                  # not while a drag is live
+            return
+        x, w = ev.pos().x(), self.width()
+        for idx in reversed(range(len(self.segments))):     # strict hit (no edge tolerance)
+            x0 = self._x(int(self.segments[idx][0]), w)
+            x1 = self._x(int(self.segments[idx][1]) + 1, w)
+            if x0 <= x < max(x1, x0 + 1):
+                self.relabelRequested.emit(idx, ev.globalPos())
+                return
+
 
 # ------------------------------------------------- per-phase track timeline
 class TrackTimeline(QtWidgets.QWidget):
@@ -207,6 +219,7 @@ class TrackTimeline(QtWidgets.QWidget):
     """
     seeked = QtCore.Signal(int)
     edited = QtCore.Signal(str, int, int, int, int)   # label, old_s, old_e, new_s, new_e
+    relabelRequested = QtCore.Signal(int, QtCore.QPoint)   # segment index, global menu pos
 
     ROW_H = 26                           # height of one phase row
     GUTTER = 110                         # left gutter for the colour chip + phase name
@@ -376,6 +389,25 @@ class TrackTimeline(QtWidgets.QWidget):
         new_s, new_e = int(seg[0]), int(seg[1])
         if (new_s, new_e) != (p["orig_s"], p["orig_e"]):
             self.edited.emit(seg[2], p["orig_s"], p["orig_e"], new_s, new_e)
+
+    def contextMenuEvent(self, ev):
+        if self._press is not None:                  # not while a drag is live
+            return
+        x, y = ev.pos().x(), ev.pos().y()
+        if x < self.GUTTER:                          # not from the name gutter
+            return
+        row = int(y // self.ROW_H)
+        if not (0 <= row < len(self.rows)):
+            return
+        lab = self.rows[row]
+        for idx in reversed(range(len(self.segments))):     # strict hit (no edge tolerance)
+            seg = self.segments[idx]
+            if seg[2] != lab:
+                continue
+            x0, x1 = self._x(int(seg[0])), self._x(int(seg[1]) + 1)
+            if x0 <= x < max(x1, x0 + 1):
+                self.relabelRequested.emit(idx, ev.globalPos())
+                return
 
 
 # --------------------------------------------------------------- main window
@@ -607,10 +639,12 @@ class Annotator(QtWidgets.QMainWindow):
         self.timeline = Timeline()
         self.timeline.seeked.connect(self.seek)
         self.timeline.edited.connect(self._on_segment_edited)
+        self.timeline.relabelRequested.connect(self._relabel_segment)
         self.timeline.setFixedHeight(self.OVERVIEW_VIEW_H)
         self.tracks = TrackTimeline()
         self.tracks.seeked.connect(self.seek)
         self.tracks.edited.connect(self._on_segment_edited)
+        self.tracks.relabelRequested.connect(self._relabel_segment)
         self._tracks_scroll = QtWidgets.QScrollArea()
         self._tracks_scroll.setWidget(self.tracks)
         self._tracks_scroll.setWidgetResizable(True)   # width follows; height scrolls past the viewport
@@ -876,6 +910,49 @@ class Annotator(QtWidgets.QMainWindow):
         self.banner.raise_()
 
     # ---------- drag-edit commit ----------
+    # ---------- relabel (right-click a segment) ----------
+    def _relabel_segment(self, idx, global_pos):
+        """Right-click on a segment: choose a new phase for it from the taxonomy.
+        Deliberate two-step action, so it works even while annotations are locked;
+        review mode still blocks it."""
+        if self.review_mode or not (0 <= idx < len(self.segments)):
+            return
+        seg = self.segments[idx]
+        menu = QtWidgets.QMenu(self)
+        for name, color in LABELS:
+            pm = QtGui.QPixmap(12, 12)
+            pm.fill(QtGui.QColor(color))
+            act = menu.addAction(QtGui.QIcon(pm), name)
+            act.setCheckable(True)
+            act.setChecked(name == seg[2])
+            act.setData(name)
+        chosen = menu.exec(global_pos)
+        menu.deleteLater()               # don't leak the menu (parented to the window)
+        # the menu is modal (timers keep running): re-validate before applying
+        if chosen is None or idx >= len(self.segments) or self.segments[idx] is not seg:
+            return
+        self._apply_relabel(idx, chosen.data())
+
+    def _apply_relabel(self, idx, new_label):
+        seg = self.segments[idx]
+        old = seg[2]
+        if new_label == old or new_label not in LABEL_NAMES:
+            return
+        s, e = int(seg[0]), int(seg[1])
+        seg[2] = new_label
+        pre = len(self.segments)
+        self.segments = merge_adjacent(self.segments)   # may fold into same-label neighbours
+        merged = len(self.segments) < pre
+        self.exported = False
+        self._save_segments()
+        self.refresh()
+        self._scroll_to_label(new_label)   # keep the relabeled span visible on Tracks
+        self.status.showMessage(f"Relabeled {s}-{e}: {old} -> {new_label}"
+                                + ("  (merged with an adjacent same-label span)" if merged else ""))
+        self._log(f"relabel -> {old} => {new_label}  {s}-{e}  "
+                  f"({s / self.fps:.1f}s-{e / self.fps:.1f}s)"
+                  + ("  [merged with adjacent same-label span]" if merged else ""))
+
     def _on_segment_edited(self, label, old_s, old_e, new_s, new_e):
         self.segments.sort(key=lambda x: x[0])
         pre = len(self.segments)

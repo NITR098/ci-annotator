@@ -196,10 +196,18 @@ auto-saves to \code{annotations/<video>.csv}, and is recorded in the log. Two sp
 entry automatically, whether created by marking or by dragging, so re-marking a phase
 in pieces yields a single row (any notes are joined). Dragging a span across one of a
 \emph{different} phase leaves the two overlapping; that is allowed and flagged at
-export (Section~\ref{sec:overlap}). A \textbf{lock annotations} checkbox beside the
-timeline, \emph{on by default}, disables dragging altogether --- clicking still seeks
-and marking still works --- so a phase cannot be nudged by accident during routine
-work; unticking it re-enables drag-editing.
+export (Section~\ref{sec:overlap}).
+
+A span given the wrong phase can be \emph{reassigned} outright: right-clicking it, in
+either view, opens a menu of the defined labels (colour swatches, current label
+checked), and picking another relabels the span in place --- logged, auto-saved, and
+merged with any same-phase neighbour it now touches.
+
+A \textbf{lock annotations} checkbox beside the
+timeline, \emph{on by default}, disables dragging altogether --- clicking still seeks,
+marking still works, and right-click relabelling stays available (an explicit
+two-step choice, not something a stray mouse move can trigger) --- so a phase cannot
+be nudged by accident during routine work; unticking it re-enables drag-editing.
 
 \subsection{Overlap check before export}
 \label{sec:overlap}
@@ -285,8 +293,8 @@ column covering every video there. Both exports first run the overlap check of
 Section~\ref{sec:overlap}; review mode (Section~\ref{sec:review}) reads either the
 segment CSV or the per-frame CSV, detecting the schema from its columns.
 
-\noindent Separately, every labelling action --- mark start/end, delete, label
-change, video open, and export --- is appended to a timestamped
+\noindent Separately, every labelling action --- mark start/end, delete, drag edit,
+relabel, label change, video open, and export --- is appended to a timestamped
 \code{logs/<video>.log} and mirrored in the GUI log panel, so a session can be
 audited after the fact.
 
