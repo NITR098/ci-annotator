@@ -40,6 +40,11 @@ your video folder.
    end and press **E** (*Mark end*) — a colored segment is added to the timeline.
 4. Fix a segment without redoing it: drag its **edge** to move a boundary, or its
    **body** to slide the whole span. A plain click on the timeline still seeks.
+   For a precise fix — or to clean up an accidental overlap that is too thin to
+   grab by dragging — click **Edit spans…** (above the timeline) and type the exact
+   start/end frames per phase in a table (add/delete rows too). It shows a live
+   cross-phase overlap count as you type and merges same-label spans on **Save**, so
+   you can watch overlaps drop to zero before you export.
 5. Gave a span the wrong phase? **Right-click it** (either view) and pick the
    correct label from the menu — the current one is checked, and the span is
    reassigned in place.
@@ -60,9 +65,10 @@ row edits exactly that phase, even where phases overlap.
 
 The **lock annotations** checkbox (next to the timeline) is **on by default**, so a
 phase can't be nudged by accident: dragging is off while click-to-seek, marking
-(S/E), and right-click relabeling keep working — in both views. Untick it when you
-want to drag-edit a boundary. (Relabeling stays available under the lock because it
-is an explicit two-step choice, not something a stray mouse move can trigger.)
+(S/E), right-click relabeling, and the **Edit spans…** table keep working — in both
+views. Untick it when you want to drag-edit a boundary. (Relabeling and Edit spans
+stay available under the lock because they are explicit, deliberate actions, not
+something a stray mouse move can trigger.)
 
 **Playback:** the controls sit in a 2×2 pad — **◀ Play / Play ▶** on top run the
 video in reverse / forward, stepping by the *step* size at the video's frame rate;
@@ -121,7 +127,7 @@ column.
 | `annotations/<video>.csv` | segments (auto-saved): `video_id, subject, side, phase, start_frame, end_frame, start_sec, end_sec, fps, annotator, notes` |
 | `<video>_frames.csv` | per-frame labels for one video (**Export (this)**) |
 | `all_frames_labels.csv` | per-frame labels for every video (**Export (all)**) |
-| `logs/<video>.log` | timestamped action log (auto-saved): label changes, mark start/end, deletes, drag edits, relabels, video opens, exports |
+| `logs/<video>.log` | timestamped action log (auto-saved): label changes, mark start/end, deletes, drag edits, relabels, table span edits, video opens, exports |
 | `logs/_export.log` | overlap report from **Export (all)** |
 
 Per-frame rows are `frame, time_s, label` (empty `label` = unlabeled), ready to

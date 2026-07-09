@@ -203,11 +203,23 @@ either view, opens a menu of the defined labels (colour swatches, current label
 checked), and picking another relabels the span in place --- logged, auto-saved, and
 merged with any same-phase neighbour it now touches.
 
+When a correction is more surgical than dragging allows --- for instance trimming a
+few-frame cross-phase overlap that is almost impossible to grab on a long, densely
+labelled timeline --- an \textbf{Edit spans\ldots} button above the timeline opens a
+numeric editor: a table with one row per span, each a phase drop-down and typed
+start/end frame numbers (clamped to the video, with start~$\le$~end enforced), plus
+add- and delete-row controls. A live counter reports the remaining cross-phase overlaps
+as the numbers change, so the user can drive them to zero before closing. On
+\textbf{Save} the rows are sorted, same-phase touching spans are merged, and the result
+is auto-saved exactly as the timeline edits are; \textbf{Cancel} discards. Editing a
+detached copy, it commits only on Save.
+
 A \textbf{lock annotations} checkbox beside the
 timeline, \emph{on by default}, disables dragging altogether --- clicking still seeks,
-marking still works, and right-click relabelling stays available (an explicit
-two-step choice, not something a stray mouse move can trigger) --- so a phase cannot
-be nudged by accident during routine work; unticking it re-enables drag-editing.
+marking still works, and right-click relabelling and the \textbf{Edit spans} table stay
+available (deliberate actions, not something a stray mouse move can trigger) --- so a
+phase cannot be nudged by accident during routine work; unticking it re-enables
+drag-editing.
 
 \subsection{Overlap check before export}
 \label{sec:overlap}
@@ -294,7 +306,7 @@ Section~\ref{sec:overlap}; review mode (Section~\ref{sec:review}) reads either t
 segment CSV or the per-frame CSV, detecting the schema from its columns.
 
 \noindent Separately, every labelling action --- mark start/end, delete, drag edit,
-relabel, label change, video open, and export --- is appended to a timestamped
+relabel, table span edit, label change, video open, and export --- is appended to a timestamped
 \code{logs/<video>.log} and mirrored in the GUI log panel, so a session can be
 audited after the fact.
 
