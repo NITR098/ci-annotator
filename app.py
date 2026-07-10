@@ -739,10 +739,14 @@ class Annotator(QtWidgets.QMainWindow):
         self.loaded_idx = -1         # index of the currently loaded video
         self.review_mode = False     # read-only QC playback (video + arbitrary CSV)
         self._play_dir = 1           # playback direction: +1 forward, -1 reverse
+        self._note_seg = None        # segment the Note field is bound to (edits it); None = staging next mark
         self._build_ui()
         self._shortcuts()
         self.timer = QtCore.QTimer(self)
         self.timer.timeout.connect(self._tick)
+        self._note_timer = QtCore.QTimer(self)   # debounced autosave while typing a phase's note
+        self._note_timer.setSingleShot(True)
+        self._note_timer.timeout.connect(self._save_segments)
         self.load_folder(self.video_dir)
 
     # ---------- UI ----------
@@ -872,9 +876,10 @@ class Annotator(QtWidgets.QMainWindow):
         self.annotator_edit.setText("EKA")     # default annotator (editable per session)
         self.annotator_edit.setPlaceholderText("initials, e.g. EKA")
         self.note_edit = QtWidgets.QPlainTextEdit()
-        self.note_edit.setPlaceholderText("note attached to the next Mark end (multi-line)")
+        self.note_edit.setPlaceholderText("note for the phase at the playhead (empty space stages the next mark)")
         self.note_edit.setFixedHeight(58)      # a few lines tall; scrolls when longer, like the log box
         self.note_edit.setStyleSheet("font-size:11px;")
+        self.note_edit.textChanged.connect(self._on_note_changed)
         meta.addRow("annotator:", self.annotator_edit)
         meta.addRow("note:", self.note_edit)
         right.addLayout(meta)
@@ -1036,6 +1041,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.segments = []
         self.pending = None
         self.exported = False
+        self._reset_note_field()
         if self.review_mode:               # returning from read-only review to annotation
             self.review_mode = False
             self._set_editing_enabled(True)
@@ -1097,6 +1103,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.fps = _safe_fps(self.cap.get(cv2.CAP_PROP_FPS))
         self.cur = 0
         self.pending = None
+        self._reset_note_field()     # drop the old video's note; show_frame(0) rebinds/clears the field
         self.segments = self._load_segments(path)
         self.name_lbl.setText(f"{path.name}   ·   {self.nframes} frames   ·   {self.fps:.2f} fps")
         self.slider.setRange(0, max(0, self.nframes - 1))
@@ -1132,6 +1139,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.slider.blockSignals(True); self.slider.setValue(i); self.slider.blockSignals(False)
         self._set_tl_state()
         self._update_banner()
+        self._sync_note_field()
         return True
 
     def seek(self, i):
@@ -1394,6 +1402,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.fps = _safe_fps(self.cap.get(cv2.CAP_PROP_FPS))
         self.cur = 0
         self.pending = None
+        self._reset_note_field()
         self.segments = segs
         self.review_mode = True
         self._loaded = True
@@ -1421,9 +1430,56 @@ class Annotator(QtWidgets.QMainWindow):
         if changed:
             self._log(f"active label -> {LABEL_NAMES[idx]}")
 
+    # ---------- Note field <-> phase-at-playhead binding ----------
+    def _seg_at_playhead(self):
+        """Topmost segment covering the playhead (last in paint order wins), or None."""
+        hit = None
+        for seg in self.segments:
+            if seg[0] <= self.cur <= seg[1]:
+                hit = seg
+        return hit
+
+    def _sync_note_field(self):
+        """Bind the Note field to the phase under the playhead: show that phase's note and
+        route edits to it. On unlabeled frames it unbinds and stages the next Mark end.
+        Skipped in review mode and while a mark is pending (so a staged note isn't clobbered)."""
+        if self.review_mode or self.pending is not None:
+            return
+        if self.note_edit.hasFocus():
+            return                            # user is actively typing -> never clobber/rebind mid-edit
+                                              # (e.g. playback advancing the playhead under a focused field)
+        seg = self._seg_at_playhead()
+        if seg is self._note_seg:
+            return                            # same target (or both None) -> leave the field alone
+        self._note_seg = seg
+        self.note_edit.blockSignals(True)     # programmatic load must not look like a user edit
+        self.note_edit.setPlainText((seg[3] if seg is not None and len(seg) > 3 else "") or "")
+        self.note_edit.blockSignals(False)
+
+    def _on_note_changed(self):
+        """Live-write the Note field into the phase it is bound to; the disk save is debounced.
+        When bound to nothing (unlabeled/creating) the text stages the next Mark end, as before."""
+        seg = self._note_seg
+        if self.review_mode or seg is None or not any(seg is s for s in self.segments):
+            return                            # staging, or the bound phase was merged/deleted away
+        seg[3] = self.note_edit.toPlainText().strip()
+        self._note_timer.start(400)           # notes don't touch the per-frame export, so leave `exported`
+
+    def _reset_note_field(self):
+        """Hard reset for video/folder/review changes: unbind and clear, so a staged note (or a
+        prior video's note) never carries over. sync() then rebinds to the new video's playhead."""
+        self._note_timer.stop()
+        self._note_seg = None
+        self.note_edit.blockSignals(True)
+        self.note_edit.clear()
+        self.note_edit.blockSignals(False)
+
     def mark_start(self):
         if self.cap is None or self.review_mode:
             return
+        if self._note_seg is not None:        # leaving a phase's note -> stage a fresh one for this mark
+            self._note_seg = None
+            self.note_edit.blockSignals(True); self.note_edit.clear(); self.note_edit.blockSignals(False)
         self.pending = self.cur
         self.status.showMessage(f"Recording '{LABEL_NAMES[self.active_idx]}' from frame {self.cur} … press E at the end")
         self._set_tl_state()
@@ -1497,6 +1553,7 @@ class Annotator(QtWidgets.QMainWindow):
         done = sum(1 for p in self.videos if self._has_annot(p))
         self.done_lbl.setText(f"{done}/{len(self.videos)} videos started")
         self._update_banner()
+        self._sync_note_field()    # rebind after any segment-list mutation (merge/relabel/edit replace objects)
 
     # ---------- persistence ----------
     def current_path(self):
@@ -1603,7 +1660,8 @@ class Annotator(QtWidgets.QMainWindow):
         self._log(f"export all-videos CSV -> {out.name}")
 
     def closeEvent(self, ev):
-        self._save_segments()
+        self._note_timer.stop()
+        self._save_segments()          # in-memory notes are already on their segments -> persisted here
         if self.cap is not None:
             self.cap.release()
         super().closeEvent(ev)

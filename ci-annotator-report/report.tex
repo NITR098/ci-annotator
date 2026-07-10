@@ -118,7 +118,8 @@ The window follows the agreed sketch:
   \item \textbf{Labeling (right)} -- a grid of phase-label buttons; the active
   label is highlighted. Below it are \textbf{Mark start}, \textbf{Mark end} and
   \textbf{Delete}; an \textbf{annotator} field and a multi-line, scrollable
-  \textbf{note} field whose values are written into the phase CSV; a live
+  \textbf{note} field bound to the phase under the playhead
+  (Section~\ref{sec:editing}); a live
   \textbf{statistics} panel (scrollable); a read-only
   \textbf{log} panel that mirrors \code{logs/<video>.log}; and a row of
   \textbf{Export (this)}, \textbf{Export (all)} and \textbf{Review\ldots} buttons,
@@ -219,6 +220,15 @@ as the numbers change, so the user can drive them to zero before closing. On
 \textbf{Save} the rows are sorted, same-phase touching spans are merged, and the result
 is auto-saved exactly as the timeline edits are; \textbf{Cancel} discards. Editing a
 detached copy, it commits only on Save.
+
+The per-phase \textbf{note} follows the playhead: whenever the play position lies inside
+a phase, the note field shows that phase's note and any text typed there is written back
+to \emph{that} phase (debounced to \code{annotations/<video>.csv}), so a phase can be
+annotated before or after it is marked and a note survives a later relabel. On unlabeled
+frames the field is empty and instead stages the note for the next \textbf{Mark end}; it
+is cleared when the video changes, so a note never leaks from one phase --- or one
+video --- to another. Notes are not part of the per-frame export (they have no per-frame
+meaning); they live only in the segment CSV.
 
 A \textbf{lock annotations} checkbox beside the
 timeline, \emph{on by default}, disables dragging altogether --- clicking still seeks,

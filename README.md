@@ -121,9 +121,16 @@ not match a defined phase (jot a **note** describing it, for later triage).
 
 Order sets the button layout and the number-key shortcuts: only the **first nine**
 labels get a `1`–`9` hotkey, so with this list `Unknown`, `Hand Occlusion`,
-`Blurry`, and `Junk` are click-only. The per-segment **note** field (right panel) is a multi-line
-box that scrolls, so you can jot longer remarks; its text is saved to the `notes`
-column.
+`Blurry`, and `Junk` are click-only.
+
+The **note** field (right panel) follows the phase **under the playhead**: land on a
+phase and its note loads there, and whatever you type is saved to *that* phase (the
+`notes` column of `annotations/<video>.csv`) — so you can annotate a phase before *or*
+after you mark it. On unlabeled frames the field is empty and stages the note for your
+next Mark start/end. It clears automatically when you switch videos. The box is
+multi-line and scrolls for longer remarks. (Notes are **not** in the per-frame export
+`<video>_frames.csv`, which is `frame,time_s,label`; they live only in the segment CSV,
+and you can also edit them in the **Edit spans…** table.)
 
 ## 5. Outputs
 
