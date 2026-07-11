@@ -13,9 +13,7 @@ class UiMixin:
 
     # ---------- UI ----------
     def _build_ui(self):
-        central = QtWidgets.QWidget()
-        self.setCentralWidget(central)
-        root = QtWidgets.QVBoxLayout(central)
+        root = QtWidgets.QVBoxLayout(self)     # the canvas IS a QWidget; lay out directly on it
         root.setContentsMargins(8, 6, 8, 6)   # tighter than macOS defaults, so it fits on a laptop
         root.setSpacing(5)
 
@@ -37,8 +35,9 @@ class UiMixin:
         self.prev_vid.clicked.connect(lambda: self._step_video(-1))
         self.next_vid.clicked.connect(lambda: self._step_video(+1))
         self.done_lbl = QtWidgets.QLabel("")
+        self._videos_lbl = QtWidgets.QLabel("videos:")
         top.addWidget(self.folder_btn)
-        top.addWidget(QtWidgets.QLabel("videos:"))
+        top.addWidget(self._videos_lbl)
         top.addWidget(self.video_box, 1)
         top.addWidget(self.prev_vid)
         top.addWidget(self.next_vid)
@@ -57,7 +56,8 @@ class UiMixin:
         left.setSpacing(4)
         self.name_lbl = QtWidgets.QLabel("—")
         self.name_lbl.setStyleSheet("font-weight:bold;")
-        self.view = QtWidgets.QLabel("Open a folder of videos to begin.")
+        self.view = QtWidgets.QLabel("Open a video + labels CSV to review."
+                                     if self.mode == "review" else "Open a folder of videos to begin.")
         self.view.setAlignment(Qt.AlignCenter)
         self.view.setMinimumSize(440, 240)   # can shrink so the window fits a laptop; it still expands
         self.view.setStyleSheet("background:#10242b;color:#ccd;border:1px solid #b8c4ca;")
@@ -250,11 +250,29 @@ class UiMixin:
         self.tl_stack.setFixedHeight(self.OVERVIEW_VIEW_H)   # grows on the Tracks page
         self._apply_timeline_editable()    # sync both views to the default lock state
         root.addWidget(self.tl_stack)
-        self.status = self.statusBar()
+        # a standalone status bar (the canvas is a plain QWidget, not a QMainWindow)
+        self.status = QtWidgets.QStatusBar()
+        self.status.setSizeGripEnabled(False)
+        root.addWidget(self.status)
         self.set_active_label(0)
+        self._apply_mode()
 
     OVERVIEW_VIEW_H = 46               # Overview bar height
     TRACKS_VIEW_H = 110                # Tracks page viewport (~4 rows); scrolls beyond that
+
+    def _apply_mode(self):
+        """Show only the controls that belong to this canvas's tab. The Phase Annotation
+        tab hides the Review opener (Review is its own tab); the Review tab hides the
+        folder/videos picker and the folder-export buttons and turns Review… into its
+        'Open video + labels…' entry point."""
+        if self.mode == "review":
+            for wdg in (self.folder_btn, self._videos_lbl, self.video_box, self.prev_vid,
+                        self.next_vid, self.done_lbl, self.export_btn, self.export_all_btn):
+                wdg.hide()
+            self.review_btn.setText("Open video + labels…")
+            self.review_btn.setToolTip("Open a video + labels CSV to review (and optionally edit)")
+        else:
+            self.review_btn.hide()             # Review is its own tab in the windowed app
 
     def _switch_timeline_page(self, idx):
         self.tl_stack.setCurrentIndex(idx)
@@ -281,6 +299,7 @@ class UiMixin:
     def _shortcuts(self):
         def sc(key, fn):
             s = QtGui.QShortcut(QtGui.QKeySequence(key), self)
+            s.setContext(Qt.WidgetWithChildrenShortcut)   # per-tab: only the focused canvas reacts
             s.activated.connect(lambda fn=fn: self._fire_shortcut(fn))
             return s
         sc(Qt.Key_Space, self.toggle_play)

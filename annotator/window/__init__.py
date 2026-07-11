@@ -1,15 +1,23 @@
-"""The Annotator main window, assembled from focused functional mixins.
+"""The Annotator canvas (one per tab) and the tabbed main window.
 
-Every mixin operates on the shared Annotator instance (plain-object mixins, no
-__init__ of their own), so behaviour is identical to the original single-class
-implementation -- the split only organizes the methods by concern.
+`Annotator` is a self-contained QWidget canvas -- video view, timeline, labeling,
+and playback -- assembled from focused functional mixins that all operate on the
+shared instance. Each canvas owns its own independent state (video, playhead,
+segments, timers), so two of them can run side by side.
+
+`MainWindow` is a thin QMainWindow that hosts two canvases in a QTabWidget:
+  - "Phase Annotation" -- folder-based annotation (mode="annotate")
+  - "Review"           -- open any video + labels CSV, view and optionally edit
+                          it, and save back (mode="review")
 """
 from __future__ import annotations
 
 from pathlib import Path
 
 from PySide6 import QtCore, QtGui, QtWidgets
+from PySide6.QtCore import Qt
 
+from ..core import ANNOT_DIRNAME, LOG_DIRNAME
 from ..paths import VIDEO_DIR, asset
 from .ui import UiMixin
 from .storage import StorageMixin
@@ -21,19 +29,20 @@ from .exporting import ExportMixin
 
 
 class Annotator(UiMixin, StorageMixin, PlaybackMixin, EditingMixin,
-                LabelingMixin, ReviewMixin, ExportMixin, QtWidgets.QMainWindow):
-    def __init__(self, video_dir: Path = VIDEO_DIR):
+                LabelingMixin, ReviewMixin, ExportMixin, QtWidgets.QWidget):
+    """One annotation canvas with its own independent state. Used standalone (tests)
+    and as a tab inside MainWindow. `mode` picks which controls the canvas shows:
+    'annotate' = folder videos + export; 'review' = open a video + CSV to view/edit."""
+
+    def __init__(self, video_dir: Path = VIDEO_DIR, mode: str = "annotate"):
         super().__init__()
-        self.setWindowTitle("CI Phase Annotator")
-        if asset("logo.png").exists():
-            self.setWindowIcon(QtGui.QIcon(str(asset("logo.png"))))
-        # open sized to fit the screen (macOS laptops are shorter than the default 760)
-        scr = QtGui.QGuiApplication.primaryScreen()
-        avail = scr.availableGeometry() if scr else QtCore.QRect(0, 0, 1180, 760)
-        self.resize(min(1180, avail.width()), min(760, avail.height()))
-        self.move(avail.topLeft())
+        self.mode = mode
+        # focusable so per-tab (WidgetWithChildrenShortcut) shortcuts fire only for the active tab
+        self.setFocusPolicy(Qt.StrongFocus)
 
         self.video_dir = Path(video_dir)
+        self.annot_dir = self.video_dir / ANNOT_DIRNAME   # overwritten by load_folder in annotate mode
+        self.log_dir = self.video_dir / LOG_DIRNAME
         self.videos: list[Path] = []
         self.cap = None
         self.nframes = 0
@@ -64,16 +73,68 @@ class Annotator(UiMixin, StorageMixin, PlaybackMixin, EditingMixin,
         self._note_timer = QtCore.QTimer(self)   # debounced autosave while typing a phase's note
         self._note_timer.setSingleShot(True)
         self._note_timer.timeout.connect(self._save_segments)
-        self.load_folder(self.video_dir)
+        if self.mode == "annotate":
+            self.load_folder(self.video_dir)     # the Review tab starts empty until a file is opened
 
-    def closeEvent(self, ev):
-        if not self._confirm_leave_review():        # unsaved review edits -> let the user cancel the close
-            ev.ignore()
-            return
+    def shutdown(self):
+        """Persist and release this canvas's resources (called per tab on app close)."""
         self._note_timer.stop()
-        self._save_segments()          # in-memory notes are already on their segments -> persisted here
+        self._save_segments()          # in-memory notes already ride on their segments -> persisted here
         if self.cap is not None:
             self.cap.release()
+            self.cap = None
+
+    def closeEvent(self, ev):
+        # Standalone use (e.g. tests close the canvas directly); MainWindow drives the tabs itself.
+        if not self._confirm_leave_review():        # unsaved review edits -> let the user cancel
+            ev.ignore()
+            return
+        self.shutdown()
         super().closeEvent(ev)
 
-__all__ = ["Annotator"]
+
+class MainWindow(QtWidgets.QMainWindow):
+    """Tabbed shell: a Phase Annotation canvas and a Review canvas, each independent."""
+
+    def __init__(self, video_dir: Path = VIDEO_DIR):
+        super().__init__()
+        self.setWindowTitle("CI Phase Annotator")
+        if asset("logo.png").exists():
+            self.setWindowIcon(QtGui.QIcon(str(asset("logo.png"))))
+        # sized to fit the screen (macOS laptops are shorter); a little taller than the
+        # single-window build to make room for the tab bar
+        scr = QtGui.QGuiApplication.primaryScreen()
+        avail = scr.availableGeometry() if scr else QtCore.QRect(0, 0, 1180, 800)
+        self.resize(min(1180, avail.width()), min(800, avail.height()))
+        self.move(avail.topLeft())
+
+        self.tabs = QtWidgets.QTabWidget()
+        self.annotate_tab = Annotator(video_dir, mode="annotate")
+        self.review_tab = Annotator(video_dir, mode="review")
+        self.tabs.addTab(self.annotate_tab, "Phase Annotation")
+        self.tabs.addTab(self.review_tab, "Review")
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+        self.setCentralWidget(self.tabs)
+        self.annotate_tab.setFocus()
+
+    def canvases(self):
+        return [self.tabs.widget(i) for i in range(self.tabs.count())]
+
+    def _on_tab_changed(self, _idx):
+        active = self.tabs.currentWidget()
+        for c in self.canvases():
+            if c is not active:
+                c._stop_play()          # don't decode two videos at once
+        active.setFocus()               # route the keyboard shortcuts to the active tab
+
+    def closeEvent(self, ev):
+        for c in self.canvases():
+            if not c._confirm_leave_review():   # a tab with unsaved review edits can veto the close
+                ev.ignore()
+                return
+        for c in self.canvases():
+            c.shutdown()
+        super().closeEvent(ev)
+
+
+__all__ = ["Annotator", "MainWindow"]

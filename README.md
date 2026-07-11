@@ -6,6 +6,14 @@ per-frame CSV labels, ready to feed a phase-recognition model. Built with
 
 ![The CI Phase Annotator interface (standalone Windows build)](assets/app_screenshot.png)
 
+The window has two tabs — **Phase Annotation** (folder-based labeling) and
+**Review** (open any video + labels CSV to check and optionally fix) — each an
+independent workspace with its own video, timeline, and state.
+
+<!-- Review-tab screenshot placeholder: capture the Review tab (open a video + labels CSV,
+     tick "Edit labels", Save to CSV) as assets/review_tab_screenshot.png, then uncomment: -->
+<!-- ![The Review tab](assets/review_tab_screenshot.png) -->
+
 **Full user guide:** the annotation workflow, timeline editing, review mode,
 phase taxonomy, keyboard shortcuts, and CSV file formats are all documented in
 [`ci-annotator-report/report.pdf`](ci-annotator-report/report.pdf).
@@ -34,6 +42,7 @@ as you go, so you can stop and resume anytime.
 
 ## 2. Features at a glance
 
+- **Tabbed workspace** — independent **Phase Annotation** and **Review** tabs
 - **13-label phase taxonomy** (editable in `annotator/core.py`), hotkeys `1`–`9`
 - **Two timeline views** — compact Overview bar and per-phase Tracks rows
 - **Non-destructive editing** — drag boundaries (with snap-to-touch + a green

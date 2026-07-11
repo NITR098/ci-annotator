@@ -102,7 +102,26 @@ package as small single-concern modules (\code{python app.py} is the entry point
 
 % ---------------- 4 ----------------
 \section{The graphical interface}
-The window follows the agreed sketch:
+The window is organised as two tabs, each an independent workspace with its own
+video, timeline, playhead, and state: a \textbf{Phase Annotation} tab for
+folder-based labelling and a \textbf{Review} tab that opens any video against any
+labels CSV for quality checking and optional correction
+(Section~\ref{sec:review}). Switching tabs pauses the other tab's playback so only
+one video decodes at a time. Both tabs share the same canvas described below; the
+Review tab simply replaces the folder/videos picker and the export buttons with an
+\textbf{Open video + labels\ldots} entry point (Figure~\ref{fig:review-tab}).
+
+\begin{figure}[H]
+  \centering
+  \fbox{\parbox[c][4.2cm][c]{0.82\linewidth}{\centering\itshape
+    Screenshot placeholder --- the \textbf{Review} tab: a video opened against a
+    labels CSV, with \emph{Edit labels} ticked and \emph{Save to CSV} / \emph{Save
+    as\ldots} available. Replace with \texttt{assets/review\_tab.png}.}}
+  \caption{The Review tab (screenshot to be added).}
+  \label{fig:review-tab}
+\end{figure}
+
+The canvas within each tab follows the agreed sketch:
 
 \begin{itemize}
   \item \textbf{Top bar} -- institution logos (Vanderbilt University top-left,
@@ -128,10 +147,10 @@ The window follows the agreed sketch:
   \textbf{note} field bound to the phase under the playhead
   (Section~\ref{sec:editing}); a live
   \textbf{statistics} panel (scrollable); a read-only
-  \textbf{log} panel that mirrors \code{logs/<video>.log}; and a row of
-  \textbf{Export (this)}, \textbf{Export (all)} and \textbf{Review\ldots} buttons,
-  the last opening any video and labels file read-only for quality checking
-  (Section~\ref{sec:review}).
+  \textbf{log} panel that mirrors \code{logs/<video>.log}; and, on the Phase
+  Annotation tab, a row of \textbf{Export (this)} and \textbf{Export (all)}
+  buttons (the Review tab shows its \textbf{Open video + labels\ldots} opener and
+  its save controls here instead; Section~\ref{sec:review}).
   \item \textbf{Timeline (bottom)} -- two switchable views
   (\textbf{Overview~$\mid$~Tracks} buttons). \emph{Overview} is a compact single
   track: labelled spans in each phase's colour over grey, with a red playhead.
@@ -267,14 +286,15 @@ The single-video export writes its report to that video's own
 at its own frame rate --- and writes one combined report to a folder-level
 \code{logs/\_export.log}, so no video's log is charged with another's overlaps.
 
-\subsection{Review mode}
+\subsection{The Review tab}
 \label{sec:review}
-The \textbf{Review\ldots} button plays any video against any labels file for
-visual verification. The labels file may be the segment CSV or the per-frame CSV
-below; the tool detects which from its columns. Review mode is marked by a
-\code{[REVIEW]} prefix on the video-name line; while it is active, the phase banner
-reports the current phase as the video plays. Review opens \emph{read-only} by default,
-so a quality check cannot alter the labels by accident.
+The \textbf{Review} tab plays any video against any labels file for visual
+verification, opened with its \textbf{Open video + labels\ldots} button. The labels
+file may be the segment CSV or the per-frame CSV below; the tool detects which from
+its columns. The reviewed document is marked by a \code{[REVIEW]} prefix on the
+video-name line; while it is active, the phase banner reports the current phase as
+the video plays. Review opens \emph{read-only} by default, so a quality check cannot
+alter the labels by accident.
 
 To correct a mistake found during review, ticking \textbf{Edit labels} unlocks the full
 editing toolset (relabel, drag, the numeric span editor, mark/delete, notes) on the
@@ -283,9 +303,9 @@ opened file \emph{in its original schema} --- a segment CSV round-trips as segme
 notes), a per-frame CSV as \code{frame,time\_s,label} --- after the cross-phase overlap
 check and an overwrite confirmation; \textbf{Save as\ldots} writes to a new file instead.
 A multi-video export (one carrying a \code{video} column) cannot be round-tripped per
-video and so is refused. Leaving review with unsaved edits prompts first. Selecting any
-video from the \emph{videos} dropdown (or opening a folder) leaves review mode and
-returns the tool to annotation.
+video and so is refused. Opening another video, or closing the app, with unsaved edits
+prompts first. Because the Review tab is independent of the Phase Annotation tab, a
+video can be reviewed without disturbing an annotation session in progress.
 
 % ---------------- 6 ----------------
 \section{Phase taxonomy}
