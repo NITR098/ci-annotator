@@ -20,6 +20,38 @@ class LabelingMixin:
         if changed:
             self._log(f"active label -> {LABEL_NAMES[idx]}")
 
+    # ---------- resume jump (back to where annotation left off) ----------
+    def jump_to_resume(self):
+        """Jump the playhead to where annotation should continue: the pending Mark
+        start if one is open, else the first frame AFTER the last annotated phase
+        (its end + 1, so an immediate Mark start can't overlap the previous phase
+        by one frame). Pure navigation — works under the lock and in review.
+        Success messages are shown only when the seek actually lands: on a decode
+        failure show_frame keeps the playhead put and reports the bad frame, and
+        that warning must stay visible (a false 'Resumed' would invite a mark at
+        the wrong position). S/E hints are offered only where S/E work."""
+        if self.cap is None or self.nframes == 0:
+            return
+        self._stop_play()                       # land exactly; don't keep rolling past the target
+        hint = self._can_edit()                 # no "press S/E" advice in read-only review
+        if self.pending is not None:
+            if self.show_frame(self.pending):
+                self.status.showMessage(f"Resumed at the pending Mark start (frame {self.pending})"
+                                        + (" — press E at the phase end to finish it" if hint else ""))
+            return
+        if not self.segments:
+            self.status.showMessage("Nothing annotated yet"
+                                    + (" — press S to mark the first phase start." if hint else "."))
+            return
+        last_end = max(int(s[1]) for s in self.segments)
+        if last_end >= self.nframes - 1:
+            if self.show_frame(self.nframes - 1):
+                self.status.showMessage("Annotation already reaches the end of the video.")
+            return
+        if self.show_frame(last_end + 1):
+            self.status.showMessage(f"Resumed after the last annotated phase (frame {last_end + 1})"
+                                    + (" — press S to start the next phase" if hint else ""))
+
     # ---------- Note field <-> phase-at-playhead binding ----------
     def _seg_at_playhead(self):
         """Topmost segment covering the playhead (last in paint order wins), or None."""

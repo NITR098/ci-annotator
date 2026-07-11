@@ -118,8 +118,10 @@ The window follows the agreed sketch:
   \textbf{$\blacktriangleleft$ Play} / \textbf{Play $\blacktriangleright$} on top for
   reverse / forward continuous playback, and the single-frame steps
   (\textbf{$|\blacktriangleleft$ frame} / \textbf{frame $\blacktriangleright|$},
-  marked by a triangle against a bar) beneath them; plus a \emph{step} size, a
-  \emph{phase banner} toggle, the current frame/time, and a frame slider.
+  marked by a triangle against a bar) beneath them; a \textbf{$\circlearrowleft$
+  Resume} button that jumps back to where annotation left off
+  (Section~\ref{sec:workflow}); plus a \emph{step} size, a \emph{phase banner}
+  toggle, the current frame/time, and a frame slider.
   \item \textbf{Labeling (right)} -- a grid of phase-label buttons; the active
   label is highlighted. Below it are \textbf{Mark start}, \textbf{Mark end} and
   \textbf{Delete}; an \textbf{annotator} field and a multi-line, scrollable
@@ -152,6 +154,7 @@ The window follows the agreed sketch:
 
 % ---------------- 5 ----------------
 \section{Annotation workflow}
+\label{sec:workflow}
 \begin{enumerate}[label=\arabic*.]
   \item Pick a video from the \emph{videos} dropdown (or step with
   $\blacktriangleleft$ vid / vid $\blacktriangleright$).
@@ -166,6 +169,15 @@ The window follows the agreed sketch:
   sessions can be paused and resumed.
 \end{enumerate}
 
+After scrubbing or watching ahead, the \textbf{$\circlearrowleft$ Resume} button
+(or \textbf{R}) jumps straight back to where annotation left off, pausing
+playback: if a \emph{Mark start} is open it returns to that pending start (press
+\textbf{E} to finish the phase); otherwise it lands on the first frame after the
+last annotated phase on the timeline (press \textbf{S} to begin the next one), so
+there is no need to hunt for the spot by scrolling. ``Last'' means the phase whose
+\emph{end} is furthest right on the timeline; with a fully annotated video the
+button reports that annotation already reaches the end.
+
 \begin{table}[H]
   \centering\small
   \caption{Keyboard shortcuts.}
@@ -177,6 +189,7 @@ The window follows the agreed sketch:
     \code{Shift+$\leftarrow$/$\rightarrow$} & step ten frames \\
     \code{1}--\code{9} & select one of the first nine labels \\
     \code{S} / \code{E} & mark segment start / end \\
+    \code{R} & resume: jump to the pending start, else after the last phase \\
     \code{Del} / \code{Backspace} & delete the segment under the playhead \\
     click timeline & seek to that position \\
     drag segment edge / body & resize / move the phase span \\ \bottomrule

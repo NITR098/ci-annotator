@@ -92,6 +92,12 @@ class UiMixin:
         pad.addWidget(self.b_rev, 0, 0); pad.addWidget(self.b_play, 0, 1)
         pad.addWidget(self.b_prev, 1, 0); pad.addWidget(self.b_next, 1, 1)
         ctr.addLayout(pad)
+        # resume jump: back to where annotation left off (pending mark, else after the last phase)
+        self.b_resume = QtWidgets.QPushButton("⟲ Resume")
+        self.b_resume.setToolTip("Jump to where annotation left off (R): the pending Mark start "
+                                 "if one is open, else right after the last annotated phase")
+        self.b_resume.clicked.connect(self.jump_to_resume)
+        ctr.addWidget(self.b_resume)
         ctr.addWidget(self.step_box); ctr.addWidget(self.banner_chk); ctr.addStretch(1)
         self.frame_lbl = QtWidgets.QLabel("0 / 0")
         ctr.addWidget(self.frame_lbl)
@@ -284,6 +290,7 @@ class UiMixin:
         sc("Shift+Right", lambda: self.seek(self.cur + 10))
         sc("S", self.mark_start)
         sc("E", self.mark_end)
+        sc("R", self.jump_to_resume)
         sc(Qt.Key_Delete, self.delete_at_playhead)
         sc(Qt.Key_Backspace, self.delete_at_playhead)
         for i in range(min(9, len(LABELS))):   # only the first 9 labels get a 1..9 hotkey
