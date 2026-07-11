@@ -302,7 +302,7 @@ class UiMixin:
             s.setContext(Qt.WidgetWithChildrenShortcut)   # per-tab: only the focused canvas reacts
             s.activated.connect(lambda fn=fn: self._fire_shortcut(fn))
             return s
-        sc(Qt.Key_Space, self.toggle_play)
+        sc(Qt.Key_Space, self.play_pause)   # unconditional pause while playing (either direction)
         sc(Qt.Key_Left, lambda: self.seek(self.cur - 1))
         sc(Qt.Key_Right, lambda: self.seek(self.cur + 1))
         sc("Shift+Left", lambda: self.seek(self.cur - 10))

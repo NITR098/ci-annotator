@@ -42,10 +42,19 @@ class PlaybackMixin:
         self.show_frame(i)
 
     def toggle_play(self):
-        self._toggle_play(+1)          # forward (Play button / Space)
+        self._toggle_play(+1)          # forward (Play ▶ button; flips direction while reversing)
 
     def toggle_play_reverse(self):
-        self._toggle_play(-1)          # reverse (◀ Play button)
+        self._toggle_play(-1)          # reverse (◀ Play button; flips direction while playing forward)
+
+    def play_pause(self):
+        """Space: pause whatever is playing, regardless of direction; when nothing is
+        playing, start forward playback. (The Play buttons keep their flip-direction
+        behaviour — only Space is an unconditional pause.)"""
+        if self.timer.isActive():
+            self._stop_play()
+        else:
+            self._toggle_play(+1)
 
     def _toggle_play(self, direction):
         if self.cap is None:
