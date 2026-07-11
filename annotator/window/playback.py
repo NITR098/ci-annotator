@@ -1,0 +1,120 @@
+"""Frame display, playback, and the QC phase banner / lock."""
+from __future__ import annotations
+
+import cv2
+
+from PySide6 import QtGui
+from PySide6.QtCore import Qt
+from ..core import LABEL_COLOR, expand_segments
+
+
+class PlaybackMixin:
+    """Frame display, playback, and the QC phase banner / lock. (Annotator mixin.)"""
+
+    # ---------- frame display / playback ----------
+    def show_frame(self, i) -> bool:
+        if self.cap is None or self.nframes == 0:
+            return False
+        i = max(0, min(self.nframes - 1, int(i)))
+        self.cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+        ok, fr = self.cap.read()
+        if not ok:
+            # Don't move the position indicators onto a frame we couldn't decode
+            # (end-of-stream / corrupt GOP) — that would mislabel any mark taken here.
+            self.status.showMessage(f"frame {i} unavailable (end of stream or corrupt)")
+            return False
+        rgb = cv2.cvtColor(fr, cv2.COLOR_BGR2RGB)
+        h, w, _ = rgb.shape
+        img = QtGui.QImage(rgb.data, w, h, 3 * w, QtGui.QImage.Format_RGB888)
+        pix = QtGui.QPixmap.fromImage(img).scaled(
+            self.view.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        self.view.setPixmap(pix)
+        self.cur = i
+        t = i / self.fps if self.fps else 0
+        self.frame_lbl.setText(f"{i} / {self.nframes}   ({t:5.1f}s)")   # index / total (matches stats)
+        self.slider.blockSignals(True); self.slider.setValue(i); self.slider.blockSignals(False)
+        self._set_tl_state()
+        self._update_banner()
+        self._sync_note_field()
+        return True
+
+    def seek(self, i):
+        self.show_frame(i)
+
+    def toggle_play(self):
+        self._toggle_play(+1)          # forward (Play button / Space)
+
+    def toggle_play_reverse(self):
+        self._toggle_play(-1)          # reverse (◀ Play button)
+
+    def _toggle_play(self, direction):
+        if self.cap is None:
+            return
+        if self.timer.isActive() and self._play_dir == direction:
+            self._stop_play()          # pressing the button of the active direction pauses
+            return
+        self._play_dir = direction     # start, or flip direction while already playing
+        if not self.timer.isActive():
+            self.timer.start(max(15, int(1000 / max(1, self.fps))))
+        self._update_play_buttons(playing=True)
+
+    def _stop_play(self):
+        self.timer.stop()
+        self._update_play_buttons(playing=False)
+
+    def _update_play_buttons(self, playing):
+        pause = "⏸︎ Pause"   # VS15 keeps the pause glyph text-style (not emoji) on macOS
+        self.b_play.setText(pause if (playing and self._play_dir > 0) else "Play ▶")
+        self.b_rev.setText(pause if (playing and self._play_dir < 0) else "◀ Play")
+
+    def _tick(self):
+        nxt = self.cur + self._play_dir * self.step_box.value()
+        if nxt < 0 or nxt >= self.nframes or not self.show_frame(nxt):
+            self._stop_play()          # reached start/end of stream, or a decode failure
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        if self.cap is not None:
+            self.show_frame(self.cur)
+        self._update_banner()
+
+    # ---------- phase banner (QC) ----------
+    def _toggle_banner(self, _on):
+        self._update_banner()
+
+    def _toggle_lock(self, locked):
+        self._apply_timeline_editable()
+        self.status.showMessage("Annotations locked — drag-edit off (clicking still seeks)"
+                                if locked else "Annotations unlocked — drag a segment edge/body to edit")
+
+    def _apply_timeline_editable(self):
+        # editable only when editing is allowed (annotation, or unlocked review) and NOT locked
+        editable = self._can_edit() and (not self.lock_chk.isChecked())
+        self.timeline.editable = editable
+        self.tracks.editable = editable
+
+    def _phase_at(self, i) -> str:
+        """Phase covering frame i; last match in start-sorted order wins (== expand_segments)."""
+        lab = ""
+        for s, e, l, *_ in self.segments:
+            if s <= i <= e:
+                lab = l
+        return lab
+
+    def _update_banner(self):
+        if self.cap is None or not self.banner_chk.isChecked():
+            self.banner.hide()
+            return
+        lab = self._phase_at(self.cur)
+        if lab:
+            color = LABEL_COLOR.get(lab, "#333333")
+            self.banner.setText(f"▶  {lab}")
+            self.banner.setStyleSheet(f"background:{color};color:white;font-weight:bold;"
+                                      f"font-size:15px;padding:5px;border-radius:5px;")
+        else:
+            self.banner.setText("—  unlabeled  —")
+            self.banner.setStyleSheet("background:rgba(16,36,43,210);color:#dfe7ea;font-weight:bold;"
+                                      "font-size:15px;padding:5px;border-radius:5px;")
+        self.banner.setGeometry(8, 8, max(0, self.view.width() - 16), 32)
+        self.banner.show()
+        self.banner.raise_()

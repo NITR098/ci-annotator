@@ -1,0 +1,112 @@
+"""Overlap checks and per-frame CSV exports."""
+from __future__ import annotations
+
+import csv
+import cv2
+from datetime import datetime
+from pathlib import Path
+
+from PySide6 import QtWidgets
+from ..core import (append_log, expand_segments, export_frames_csv,
+                    detect_overlaps, _safe_fps)
+
+
+class ExportMixin:
+    """Overlap checks and per-frame CSV exports. (Annotator mixin.)"""
+
+    # ---------- overlap check (before export) ----------
+    def _overlap_lines(self, segments, fps) -> list[str]:
+        out = []
+        for _i, _j, la, lb, s, e in detect_overlaps(segments):
+            out.append(f"  {la} ∩ {lb}  frames {s}-{e}  ({s / fps:.1f}s-{e / fps:.1f}s)")
+        return out
+
+    def _log_export(self, msg):
+        """Folder-level (not per-video) export log -> logs/_export.log + the panel, so a
+        cross-video report is not misattributed to whichever video is currently selected."""
+        line = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}"
+        if getattr(self, "log_dir", None):
+            append_log(self.log_dir / "_export.log", line)
+        self.log_view.appendPlainText(line)
+
+    def _confirm_overlaps(self, segments, scope="") -> bool:
+        """Log an overlap report for the current video; if overlaps exist, ask Export/Cancel."""
+        lines = self._overlap_lines(segments, self.fps)
+        if not lines:
+            self._log("overlap check: no phase overlaps")
+            return True
+        self._log(f"overlap check: {len(lines)} overlapping pair(s):")
+        for ln in lines:
+            self._log(ln)
+        resp = QtWidgets.QMessageBox.question(
+            self, "Phase overlaps detected",
+            f"{len(lines)} overlapping phase pair(s) in {scope}:\n\n" + "\n".join(lines) + "\n\nExport anyway?",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
+        return resp == QtWidgets.QMessageBox.StandardButton.Yes
+
+    def _confirm_overlaps_all(self) -> bool:
+        """Overlap report across every video for the all-videos export (each video's own fps)."""
+        report, total = [], 0
+        for p in self.videos:
+            cap = cv2.VideoCapture(str(p))
+            fps = _safe_fps(cap.get(cv2.CAP_PROP_FPS))
+            cap.release()
+            lines = self._overlap_lines(self._load_segments(p), fps)
+            if lines:
+                total += len(lines)
+                report.append(f"{p.name}: {len(lines)} overlap(s)")
+                report.extend(lines)
+        if total == 0:
+            self._log_export("overlap check (all videos): no phase overlaps")
+            return True
+        self._log_export(f"overlap check (all videos): {total} overlapping pair(s):")
+        for ln in report:
+            self._log_export(ln)
+        resp = QtWidgets.QMessageBox.question(
+            self, "Phase overlaps detected",
+            f"{total} overlapping phase pair(s) across videos:\n\n" + "\n".join(report) + "\n\nExport anyway?",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
+        return resp == QtWidgets.QMessageBox.StandardButton.Yes
+
+    # ---------- export ----------
+    def _export_path(self, path: Path) -> Path:
+        return self._segments_path(path).with_name(f"{path.stem}_frames.csv")
+
+    def export_current(self, out_path: Path | None = None):
+        path = self.current_path()
+        if path is None:
+            return None
+        if not self._confirm_overlaps(self.segments, scope=path.name):
+            self.status.showMessage("Export cancelled (phase overlaps).")
+            return None
+        out_path = Path(out_path) if out_path else self._export_path(path)
+        export_frames_csv(out_path, self.segments, self.nframes, self.fps)
+        self.exported = True
+        self.status.showMessage(f"Exported per-frame CSV -> {out_path}")
+        self._log(f"export per-frame CSV -> {out_path.name}")
+        return out_path
+
+    def export_all(self):
+        if not self.videos:
+            return
+        self._save_segments()
+        if not self._confirm_overlaps_all():
+            self.status.showMessage("Export cancelled (phase overlaps).")
+            return
+        out = self.video_dir / "all_frames_labels.csv"
+        with out.open("w", newline="", encoding="utf-8") as fh:
+            w = csv.writer(fh)
+            w.writerow(["video", "frame", "time_s", "label"])
+            for p in self.videos:
+                segs = self._load_segments(p)
+                cap = cv2.VideoCapture(str(p))
+                n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+                fps = _safe_fps(cap.get(cv2.CAP_PROP_FPS))
+                cap.release()
+                arr = expand_segments(segs, n)
+                for f, lab in enumerate(arr):
+                    w.writerow([p.name, f, round(f / fps, 3), lab])
+        QtWidgets.QMessageBox.information(self, "Export", f"Wrote {out}")
+        self.exported = True
+        self.status.showMessage(f"Exported all videos -> {out}")
+        self._log(f"export all-videos CSV -> {out.name}")

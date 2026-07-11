@@ -96,7 +96,7 @@ resume; started videos are marked ● in the dropdown).
 ## 4. Phase labels
 
 The default labels follow the PI taxonomy. Edit the `LABELS` list at the top of
-`core.py` to rename, recolor, or reorder them:
+`annotator/core.py` to rename, recolor, or reorder them:
 
 ```python
 LABELS = [
@@ -175,17 +175,48 @@ labeled wrong. Sample lines:
 [2026-06-28 14:33:01] delete segment -> Electrode Insertion  1200-1850
 ```
 
-## 6. Build a standalone app (Windows / macOS / Linux)
+## 6. Code layout
+
+The implementation lives in the `annotator/` package, one small module per concern.
+`app.py` at the root is the entry point (and re-exports the public names, so
+`python app.py` and older scripts keep working); `python -m annotator` works too.
+
+```
+app.py                       # entry point (python app.py); re-exports the public names
+core.py                      # shim -> annotator/core.py
+annotator/
+├── __init__.py              # re-exports Annotator + the widgets
+├── __main__.py              # python -m annotator
+├── core.py                  # pure logic (no Qt/OpenCV): labels, segments <-> frames, CSV I/O
+├── paths.py                 # asset locations (PyInstaller-frozen aware)
+├── widgets/
+│   ├── timeline.py          # Overview bar (drag edit, snap, contact cue)
+│   ├── track_timeline.py    # per-phase Tracks rows
+│   └── segment_editor.py    # "Edit spans…" numeric table dialog
+└── window/                  # the main window, one mixin per concern
+    ├── __init__.py          # Annotator = the mixins + QMainWindow
+    ├── ui.py                # layout, timeline pages, shortcuts, stats
+    ├── storage.py           # folder/videos, segment autosave, action log
+    ├── playback.py          # frames, play/reverse, phase banner, lock
+    ├── editing.py           # drag commit, right-click relabel, Edit spans
+    ├── labeling.py          # label buttons, mark start/end, note binding
+    ├── review.py            # Review mode + Edit labels + CSV save-back
+    └── exporting.py         # overlap checks, per-frame exports
+```
+
+`annotator/core.py` has no Qt/OpenCV imports, so its data logic is unit-tested on its own.
+
+## 7. Build a standalone app (Windows / macOS / Linux)
 
 To hand the tool to someone without a Python environment, bundle it into a single
-application with **PyInstaller**. The build is described by `ci_annotator.spec`
+application with **PyInstaller**. The build is described by `ci-annotator.spec`
 (one file, no console window, with the `assets/` folder and the window icon
 included), so one command does it:
 
 ```bash
 conda activate ci-annot
 pip install pyinstaller
-pyinstaller ci_annotator.spec
+pyinstaller ci-annotator.spec
 ```
 
 | Platform | Output | Icon used |
@@ -219,7 +250,7 @@ reports a missing `libGL` or `xcb` library at start-up.
 
 To rebuild from scratch, delete the `build/` and `dist/` folders first.
 
-## 7. Acknowledgment
+## 8. Acknowledgment
 
 This tool was written by Ehsan Khodapanah Aghdam as part of the
 [Biomedical Image Analysis for Image-Guided Interventions Laboratory (BAGL)](https://my.vanderbilt.edu/bagl/),

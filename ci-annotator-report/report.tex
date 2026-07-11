@@ -78,18 +78,23 @@ python app.py
 % ---------------- 3 ----------------
 \section{Architecture}
 The code is split into a GUI layer and a pure-logic layer so the data handling
-can be tested without a display.
+can be tested without a display, and is organized into the \code{annotator/}
+package as small single-concern modules (\code{python app.py} is the entry point).
 
 \begin{itemize}
-  \item \code{app.py} -- the PySide6 GUI: the video view, label-button grid,
-  timeline widget, playback, and all user interaction.
-  \item \code{core.py} -- pure Python (no Qt/OpenCV): converts phase
-  \emph{segments} to per-frame labels, reads/writes the CSV files, and lists
-  videos. This module is unit-tested on its own.
+  \item \code{annotator/widgets/} -- the custom-painted widgets: the Overview
+  timeline bar, the per-phase Tracks view, and the numeric span-editor dialog.
+  \item \code{annotator/window/} -- the main window, assembled from focused mixins
+  (\code{ui}, \code{storage}, \code{playback}, \code{editing}, \code{labeling},
+  \code{review}, \code{exporting}); all user interaction lives here.
+  \item \code{annotator/core.py} -- pure Python (no Qt/OpenCV): the label taxonomy,
+  converting phase \emph{segments} to per-frame labels, reading/writing the CSV
+  files, and listing videos. This module is unit-tested on its own.
   \item \code{assets/} -- logos and images. \textbf{By design, assets live in
-  the same directory as the application} and are resolved relative to the script
-  location (\code{APP\_DIR = Path(\_\_file\_\_).resolve().parent}), so they load
-  regardless of the working directory from which the app is launched. Three
+  the repository root next to the package} and are resolved relative to it
+  (\code{annotator/paths.py}; under PyInstaller they are unpacked beside the frozen
+  executable and found via \code{sys.\_MEIPASS}), so they load regardless of the
+  working directory from which the app is launched. Three
   logos are used: the spiral \code{logo.png} as the application / window icon,
   and the two corner logos --- Vanderbilt University (top-left) and the BAGL lab
   (top-right) --- set via \code{LEFT\_LOGO} / \code{RIGHT\_LOGO}.
@@ -272,7 +277,7 @@ returns the tool to annotation.
 % ---------------- 6 ----------------
 \section{Phase taxonomy}
 The default labels follow the PI-agreed taxonomy and are configured in one place
-(the \code{LABELS} list in \code{core.py}), so names, colours and order can be
+(the \code{LABELS} list in \code{annotator/core.py}), so names, colours and order can be
 edited without touching the GUI. The list order sets the button layout and the
 number-key shortcuts: only the first nine labels get a \code{1}--\code{9} hotkey,
 so \code{Unknown}, \code{Hand Occlusion}, \code{Blurry} and \code{Junk} are selected by clicking.
@@ -371,7 +376,7 @@ audited after the fact.
   stream. A malformed row in an annotation CSV is skipped rather than aborting the
   load, and the coverage statistics count each frame once so overlaps cannot push
   the total past 100\%.
-  \item \textbf{Testability.} All non-GUI logic lives in \code{core.py} and is
+  \item \textbf{Testability.} All non-GUI logic lives in \code{annotator/core.py} and is
   covered by unit tests (segment$\leftrightarrow$per-frame expansion with correct
   boundaries, CSV round-trip, video listing, overlap detection, and labels-CSV
   schema detection). A separate headless harness drives the real widget off-screen
@@ -386,13 +391,13 @@ audited after the fact.
 \section{Packaging as a standalone executable}
 For lab members without a Python environment, the annotator can be built into a
 single Windows executable with PyInstaller. The build is declared in
-\code{ci\_annotator.spec} (one-file, windowed, with the \code{assets/} folder and
+\code{ci-annotator.spec} (one-file, windowed, with the \code{assets/} folder and
 a \code{logo.ico} icon bundled in); when frozen, the app loads its assets from the
 PyInstaller bundle rather than from \code{APP\_DIR}. One command produces it:
 
 \begin{lstlisting}[language=bash]
 pip install pyinstaller
-pyinstaller ci_annotator.spec      # -> dist/CI-Phase-Annotator.exe
+pyinstaller ci-annotator.spec      # -> dist/CI-Phase-Annotator.exe
 \end{lstlisting}
 
 \noindent The resulting \code{CI-Phase-Annotator.exe} launches the interface in
@@ -415,14 +420,21 @@ Figure~\ref{fig:screenshot} with no Python install required.
 \section*{Appendix: project layout}
 \begin{lstlisting}
 ci-annotator/
-  app.py            # PySide6 GUI
-  core.py           # pure logic (tested): segments <-> per-frame, CSV I/O
-  requirements.txt  # PySide6 + opencv-python
+  app.py                  # entry point (python app.py); re-exports the public names
+  core.py                 # shim -> annotator/core.py
+  annotator/              # the implementation package
+    __main__.py           # python -m annotator
+    core.py               # pure logic (tested): labels, segments <-> per-frame, CSV I/O
+    paths.py              # asset locations (frozen-aware)
+    widgets/              # timeline.py, track_timeline.py, segment_editor.py
+    window/               # Annotator = mixins: ui, storage, playback, editing,
+                          #   labeling, review, exporting
+  requirements.txt        # PySide6 + opencv-python
   README.md
   assets/
-    logo.png        # logo + images live next to the app
-  annotations/      # created at run time: <video>.csv, <video>_frames.csv
-  logs/             # created at run time: <video>.log, _export.log
+    logo.png              # logo + images live next to the package
+  annotations/            # created at run time: <video>.csv, <video>_frames.csv
+  logs/                   # created at run time: <video>.log, _export.log
   all_frames_labels.csv   # written by Export (all)
 \end{lstlisting}
 

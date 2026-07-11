@@ -1,0 +1,116 @@
+"""Label selection, mark start/end, delete, and the note binding."""
+from __future__ import annotations
+
+from ..core import LABELS, LABEL_NAMES, merge_adjacent
+
+
+class LabelingMixin:
+    """Label selection, mark start/end, delete, and the note binding. (Annotator mixin.)"""
+
+    # ---------- labeling ----------
+    def set_active_label(self, idx):
+        if not self._can_edit():                    # read-only QC: ignore the digit hotkeys
+            return
+        changed = idx != self.active_idx
+        self.active_idx = idx
+        for i, b in enumerate(self.label_btns):
+            b.setChecked(i == idx)
+            b.setStyleSheet(self._btn_css(LABELS[i][1], i == idx))
+        self.status.showMessage(f"Active label: {LABEL_NAMES[idx]}   (Mark start = S, Mark end = E)")
+        if changed:
+            self._log(f"active label -> {LABEL_NAMES[idx]}")
+
+    # ---------- Note field <-> phase-at-playhead binding ----------
+    def _seg_at_playhead(self):
+        """Topmost segment covering the playhead (last in paint order wins), or None."""
+        hit = None
+        for seg in self.segments:
+            if seg[0] <= self.cur <= seg[1]:
+                hit = seg
+        return hit
+
+    def _sync_note_field(self):
+        """Bind the Note field to the phase under the playhead: show that phase's note and
+        route edits to it. On unlabeled frames it unbinds and stages the next Mark end.
+        Skipped while editing is off (read-only review) and while a mark is pending."""
+        if not self._can_edit() or self.pending is not None:
+            return
+        if self.note_edit.hasFocus():
+            return                            # user is actively typing -> never clobber/rebind mid-edit
+                                              # (e.g. playback advancing the playhead under a focused field)
+        seg = self._seg_at_playhead()
+        if seg is self._note_seg:
+            return                            # same target (or both None) -> leave the field alone
+        self._note_seg = seg
+        self.note_edit.blockSignals(True)     # programmatic load must not look like a user edit
+        self.note_edit.setPlainText((seg[3] if seg is not None and len(seg) > 3 else "") or "")
+        self.note_edit.blockSignals(False)
+
+    def _on_note_changed(self):
+        """Live-write the Note field into the phase it is bound to; the disk save is debounced.
+        When bound to nothing (unlabeled/creating) the text stages the next Mark end, as before."""
+        seg = self._note_seg
+        if not self._can_edit() or seg is None or not any(seg is s for s in self.segments):
+            return                            # staging, or the bound phase was merged/deleted away
+        seg[3] = self.note_edit.toPlainText().strip()
+        if self.review_mode:                  # editable review: mark dirty, persist on explicit Save
+            self._mark_review_dirty()
+        else:
+            self._note_timer.start(400)       # notes don't touch the per-frame export, so leave `exported`
+
+    def _reset_note_field(self):
+        """Hard reset for video/folder/review changes: unbind and clear, so a staged note (or a
+        prior video's note) never carries over. sync() then rebinds to the new video's playhead."""
+        self._note_timer.stop()
+        self._note_seg = None
+        self.note_edit.blockSignals(True)
+        self.note_edit.clear()
+        self.note_edit.blockSignals(False)
+
+    def mark_start(self):
+        if self.cap is None or not self._can_edit():
+            return
+        if self._note_seg is not None:        # leaving a phase's note -> stage a fresh one for this mark
+            self._note_seg = None
+            self.note_edit.blockSignals(True); self.note_edit.clear(); self.note_edit.blockSignals(False)
+        self.pending = self.cur
+        self.status.showMessage(f"Recording '{LABEL_NAMES[self.active_idx]}' from frame {self.cur} … press E at the end")
+        self._set_tl_state()
+        self._log(f"mark start @ frame {self.cur} ({self.cur / self.fps:.1f}s)  label={LABEL_NAMES[self.active_idx]}")
+
+    def mark_end(self):
+        if not self._can_edit():
+            return
+        if self.cap is None or self.pending is None:
+            self.status.showMessage("Press 'Mark start (S)' first."); return
+        s, e = sorted((self.pending, self.cur))
+        note = self.note_edit.toPlainText().strip()
+        self.segments.append([s, e, LABEL_NAMES[self.active_idx], note])
+        pre = len(self.segments)
+        self.segments = merge_adjacent(self.segments)   # fold into same-label touching/overlapping spans
+        merged = len(self.segments) < pre
+        self.exported = False
+        self.pending = None
+        self.note_edit.clear()
+        self._save_segments()
+        self.refresh()
+        self._scroll_to_label(LABEL_NAMES[self.active_idx])   # bring the row into view on Tracks
+        self.status.showMessage(f"Added {LABEL_NAMES[self.active_idx]}: {s}-{e}"
+                                + ("  (merged with an adjacent same-label span)" if merged else ""))
+        note_1line = note.replace("\n", " ")   # keep the action log to one line per entry
+        self._log(f"mark end -> {LABEL_NAMES[self.active_idx]}  {s}-{e}  "
+                  f"({s / self.fps:.1f}s-{e / self.fps:.1f}s)"
+                  + (f"  note={note_1line}" if note else "")
+                  + ("  [merged with adjacent same-label span]" if merged else ""))
+
+    def delete_at_playhead(self):
+        if not self._can_edit():
+            return
+        hit = [seg for seg in self.segments if seg[0] <= self.cur <= seg[1]]
+        if hit:
+            seg = hit[-1]
+            self.segments.remove(seg)
+            self.exported = False
+            self._save_segments(); self.refresh()
+            self.status.showMessage("Deleted segment under playhead.")
+            self._log(f"delete segment -> {seg[2]}  {seg[0]}-{seg[1]}")

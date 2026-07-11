@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller build spec for the CI Phase Annotator (cross-platform).
 #
-#   Build:   pyinstaller ci_annotator.spec
+#   Build:   pyinstaller ci-annotator.spec
 #   Result:  Windows -> dist\CI-Phase-Annotator.exe   (single file, no console)
 #            macOS   -> dist/CI-Phase-Annotator.app   (application bundle)
 #            Linux   -> dist/CI-Phase-Annotator       (single ELF executable)
