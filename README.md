@@ -151,10 +151,19 @@ between *different* phases. Before either export, the app lists each such
 anyway or cancel. The single-video report goes to that video's `logs/<video>.log`,
 and the all-videos report goes to `logs/_export.log`.
 
-To review labels for quality without changing them, use **Review…**: pick any
-video and any labels file — a segment CSV or a per-frame CSV,
-detected automatically — and play it back with the phase banner. Editing and export
-are disabled in this read-only mode.
+To review labels for quality, use **Review…**: pick any video and any labels file —
+a segment CSV or a per-frame CSV, detected automatically — and play it back with the
+phase banner. Review opens **read-only** so a quality check can't change the labels by
+accident.
+
+To *fix* something you spot, tick **Edit labels** (next to Review…): that unlocks the
+full toolset on the reviewed file — right-click relabel, drag, **Edit spans…**,
+Mark/Delete, notes — with edits held in memory. **Save to CSV** writes them back to the
+exact file you opened, in the **same format** (a segment CSV stays a segment CSV with
+notes; a per-frame CSV stays `frame,time_s,label`), after an overlap check and an
+overwrite confirmation; **Save as…** writes to a new file instead. A `video`-column
+export (`all_frames_labels.csv`) can't be round-tripped per video, so saving is disabled
+for it. Leaving Review with unsaved edits asks first.
 
 The **log (this video)** panel in the right column mirrors `logs/<video>.log` and
 reloads it when you reopen a video, so you can audit later whether anything was

@@ -67,6 +67,20 @@ def load_segments(path) -> list[list]:
     return sorted(out, key=lambda x: x[0])
 
 
+def load_provenance(path) -> dict:
+    """video_id/subject/side/annotator from the first data row of a segments CSV (these
+    are per-file constants repeated on every row). {} when the file/columns are absent.
+    Lets a review-edit round-trip PRESERVE the original attribution instead of
+    regenerating it from the video filename."""
+    path = Path(path)
+    if path.exists():
+        with path.open(newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                out = {k: (row.get(k) or "") for k in ("video_id", "subject", "side", "annotator")}
+                return out if any(out.values()) else {}
+    return {}
+
+
 def save_segments(path, segments, fps: float, *, video_id: str = "", subject: str = "",
                   side: str = "", annotator: str = "") -> None:
     path = Path(path)

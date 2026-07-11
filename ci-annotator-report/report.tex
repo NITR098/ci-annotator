@@ -255,10 +255,19 @@ The \textbf{Review\ldots} button plays any video against any labels file for
 visual verification. The labels file may be the segment CSV or the per-frame CSV
 below; the tool detects which from its columns. Review mode is marked by a
 \code{[REVIEW]} prefix on the video-name line; while it is active, the phase banner
-reports the current phase as the video plays, but editing and export are disabled so
-the loaded labels cannot be altered. Selecting any video from the \emph{videos}
-dropdown (or opening a folder) leaves review mode and returns the tool to
-annotation.
+reports the current phase as the video plays. Review opens \emph{read-only} by default,
+so a quality check cannot alter the labels by accident.
+
+To correct a mistake found during review, ticking \textbf{Edit labels} unlocks the full
+editing toolset (relabel, drag, the numeric span editor, mark/delete, notes) on the
+reviewed data, held in memory. \textbf{Save to CSV} then writes the edits back to the
+opened file \emph{in its original schema} --- a segment CSV round-trips as segments (with
+notes), a per-frame CSV as \code{frame,time\_s,label} --- after the cross-phase overlap
+check and an overwrite confirmation; \textbf{Save as\ldots} writes to a new file instead.
+A multi-video export (one carrying a \code{video} column) cannot be round-tripped per
+video and so is refused. Leaving review with unsaved edits prompts first. Selecting any
+video from the \emph{videos} dropdown (or opening a folder) leaves review mode and
+returns the tool to annotation.
 
 % ---------------- 6 ----------------
 \section{Phase taxonomy}

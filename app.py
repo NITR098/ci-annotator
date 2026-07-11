@@ -30,7 +30,7 @@ from PySide6.QtCore import Qt
 from core import (LABELS, LABEL_NAMES, LABEL_COLOR, UNLABELED, VIDEO_EXTS,
                   ANNOT_DIRNAME, LOG_DIRNAME, append_log, expand_segments,
                   load_segments, save_segments, export_frames_csv, list_videos,
-                  detect_overlaps, load_labels_csv, merge_adjacent)
+                  detect_overlaps, load_labels_csv, merge_adjacent, load_provenance)
 
 # folder the app opens on by default (or use the Folder… button)
 VIDEO_DIR = Path.home()
@@ -738,6 +738,15 @@ class Annotator(QtWidgets.QMainWindow):
         self.exported = False        # has the current video's CSV been exported since its last change?
         self.loaded_idx = -1         # index of the currently loaded video
         self.review_mode = False     # read-only QC playback (video + arbitrary CSV)
+        self.review_editable = False # in review: has the user unlocked editing of the loaded labels?
+        self.review_csv_path = None  # the labels file opened for review (Save target)
+        self.review_video_path = None
+        self.review_schema = None    # 'segments' | 'frames' | 'frames_multi' | 'unknown'
+        self.review_frames_canonical = False  # frames file has the exact frame,time_s,label header?
+        self.review_dirty = False    # unsaved edits made in editable review
+        self._review_return_idx = -1 # combo index to restore if the user cancels leaving review
+        self._review_prov = {}       # the reviewed CSV's original video_id/subject/side/annotator
+        self._annot_before_review = None  # session annotator initials to restore after review
         self._play_dir = 1           # playback direction: +1 forward, -1 reverse
         self._note_seg = None        # segment the Note field is bound to (edits it); None = staging next mark
         self._build_ui()
@@ -875,6 +884,8 @@ class Annotator(QtWidgets.QMainWindow):
         self.annotator_edit = QtWidgets.QLineEdit()
         self.annotator_edit.setText("EKA")     # default annotator (editable per session)
         self.annotator_edit.setPlaceholderText("initials, e.g. EKA")
+        # in editable review a re-stamped annotator must count as a savable change
+        self.annotator_edit.textChanged.connect(lambda _="": self._mark_review_dirty())
         self.note_edit = QtWidgets.QPlainTextEdit()
         self.note_edit.setPlaceholderText("note for the phase at the playhead (empty space stages the next mark)")
         self.note_edit.setFixedHeight(58)      # a few lines tall; scrolls when longer, like the log box
@@ -905,8 +916,21 @@ class Annotator(QtWidgets.QMainWindow):
         self.export_btn.clicked.connect(lambda: self.export_current())
         self.export_all_btn.clicked.connect(self.export_all)
         self.review_btn.clicked.connect(self._choose_review)
+        # In-review editing controls share the SAME row as Export (shown in their place during
+        # review) so unlocking review editing adds no vertical height (keeps the window laptop-fit).
+        self.review_edit_chk = QtWidgets.QCheckBox("Edit labels")
+        self.review_edit_chk.setToolTip("Unlock editing of the reviewed labels (Review is read-only by default)")
+        self.review_edit_chk.toggled.connect(self._toggle_review_edit)
+        self.review_save_btn = QtWidgets.QPushButton("Save to CSV")
+        self.review_save_btn.clicked.connect(self._save_review)
+        self.review_saveas_btn = QtWidgets.QPushButton("Save as…")
+        self.review_saveas_btn.clicked.connect(self._save_review_as)
+        for wdg in (self.review_edit_chk, self.review_save_btn, self.review_saveas_btn):
+            wdg.hide()                   # shown only in review mode (see _update_review_ui)
         exp = QtWidgets.QHBoxLayout()
-        exp.addWidget(self.export_btn); exp.addWidget(self.export_all_btn); exp.addWidget(self.review_btn)
+        exp.addWidget(self.export_btn); exp.addWidget(self.export_all_btn)
+        exp.addWidget(self.review_edit_chk); exp.addWidget(self.review_save_btn)
+        exp.addWidget(self.review_saveas_btn); exp.addWidget(self.review_btn)
         right.addLayout(exp)
         mid.addLayout(right, 1)
         root.addLayout(mid, 1)
@@ -1027,6 +1051,8 @@ class Annotator(QtWidgets.QMainWindow):
 
     # ---------- folder / video ----------
     def _choose_folder(self):
+        if not self._confirm_leave_review():        # don't lose unsaved review edits
+            return
         d = QtWidgets.QFileDialog.getExistingDirectory(self, "Choose video folder", str(self.video_dir))
         if d:
             self.load_folder(Path(d))
@@ -1042,10 +1068,13 @@ class Annotator(QtWidgets.QMainWindow):
         self.pending = None
         self.exported = False
         self._reset_note_field()
-        if self.review_mode:               # returning from read-only review to annotation
+        if self.review_mode:               # returning from review to annotation
             self.review_mode = False
+            self.review_editable = False
+            self._restore_annotator()
             self._set_editing_enabled(True)
             self._apply_timeline_editable()   # respects the lock checkbox
+            self._update_review_ui()          # hide the review-editing bar
         self.video_dir = Path(folder)
         self.videos = list_videos(self.video_dir)
         self.annot_dir = self.video_dir / ANNOT_DIRNAME
@@ -1073,17 +1102,29 @@ class Annotator(QtWidgets.QMainWindow):
         # Re-selecting the SAME folder video doesn't change currentIndex (so
         # currentIndexChanged never fires); use activated to leave review mode back to it.
         # On a real index change, currentIndexChanged runs first and clears review_mode,
-        # so this becomes a no-op.
-        if self.review_mode:
+        # so this becomes a no-op. If that change was CANCELLED (unsaved review edits),
+        # the combo was reverted, so idx no longer matches currentIndex — the match test
+        # keeps this from re-prompting the discard dialog (review finding).
+        if self.review_mode and idx == self.video_box.currentIndex():
             self.open_video(idx)
 
     def open_video(self, idx):
         if not self.videos or idx < 0 or idx >= len(self.videos):
             return
-        if self.review_mode:                        # leaving read-only review for annotation
+        if self.review_mode:                        # leaving review for annotation
+            if not self._confirm_leave_review():
+                ridx = self._review_return_idx if 0 <= self._review_return_idx < len(self.videos) else idx
+                self.video_box.blockSignals(True)
+                self.video_box.setCurrentIndex(ridx)
+                self.video_box.blockSignals(False)
+                return
             self.review_mode = False
+            self.review_editable = False
+            self.exported = True          # review data isn't a folder video -> don't trip the export guard
+            self._restore_annotator()
             self._set_editing_enabled(True)
             self._apply_timeline_editable()   # respects the lock checkbox
+            self._update_review_ui()          # hide the review-editing bar
         # Require an export before switching away from a video with unexported labels.
         if self._loaded and idx != self.loaded_idx and self.segments and not self.exported:
             self.video_box.blockSignals(True)
@@ -1192,8 +1233,8 @@ class Annotator(QtWidgets.QMainWindow):
                                 if locked else "Annotations unlocked — drag a segment edge/body to edit")
 
     def _apply_timeline_editable(self):
-        # editable only when NOT in review mode and NOT locked
-        editable = (not self.review_mode) and (not self.lock_chk.isChecked())
+        # editable only when editing is allowed (annotation, or unlocked review) and NOT locked
+        editable = self._can_edit() and (not self.lock_chk.isChecked())
         self.timeline.editable = editable
         self.tracks.editable = editable
 
@@ -1228,8 +1269,8 @@ class Annotator(QtWidgets.QMainWindow):
     def _relabel_segment(self, idx, global_pos):
         """Right-click on a segment: choose a new phase for it from the taxonomy.
         Deliberate two-step action, so it works even while annotations are locked;
-        review mode still blocks it."""
-        if self.review_mode or not (0 <= idx < len(self.segments)):
+        read-only review blocks it (allowed once review editing is unlocked)."""
+        if not self._can_edit() or not (0 <= idx < len(self.segments)):
             return
         seg = self.segments[idx]
         menu = QtWidgets.QMenu(self)
@@ -1270,8 +1311,8 @@ class Annotator(QtWidgets.QMainWindow):
     # ---------- numeric span editor (Edit spans…) ----------
     def _edit_spans(self):
         """Open the table editor to retype phase spans by number, then apply on Save.
-        Deliberate editor (like relabel): allowed under the lock; review mode blocks it."""
-        if self.review_mode or self.cap is None or self.nframes == 0:
+        Deliberate editor (like relabel): allowed under the lock; read-only review blocks it."""
+        if not self._can_edit() or self.cap is None or self.nframes == 0:
             return
         self._stop_play()                # don't leave the video playing unseen behind the modal
         dlg = SegmentEditor(self.segments, self.nframes, self.fps,
@@ -1372,6 +1413,8 @@ class Annotator(QtWidgets.QMainWindow):
             w.setEnabled(on)
 
     def _choose_review(self):
+        if not self._confirm_leave_review():        # don't lose unsaved review edits
+            return
         vpath, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Choose a video to review", str(self.video_dir),
             "Videos (*.mp4 *.mov *.avi *.mkv *.m4v);;All files (*)")
@@ -1404,22 +1447,219 @@ class Annotator(QtWidgets.QMainWindow):
         self.pending = None
         self._reset_note_field()
         self.segments = segs
+        was_review = self.review_mode
         self.review_mode = True
+        self.review_editable = False
+        self.review_dirty = False
+        self.review_video_path = Path(video_path)
+        self.review_csv_path = Path(csv_path)
+        self.review_schema = self._detect_csv_schema(csv_path)
+        self.review_frames_canonical = (self.review_schema == "frames"
+                                        and self._csv_header(csv_path) == ["frame", "time_s", "label"])
+        # Preserve the reviewed CSV's own provenance for the save round-trip, and show its
+        # annotator in the field (restored to the session's initials when leaving review).
+        self._review_prov = load_provenance(csv_path) if self.review_schema == "segments" else {}
+        if not was_review:
+            self._annot_before_review = self.annotator_edit.text()   # session initials, restored on leave
+        self.annotator_edit.setText(self._review_prov.get("annotator") or self._annot_before_review)
+        self._review_return_idx = self.video_box.currentIndex()
         self._loaded = True
         self.loaded_idx = -1          # not a folder video -> _save_segments no-ops
         self.exported = True          # nothing to export/guard in review
-        self._set_editing_enabled(False)
-        self._apply_timeline_editable()   # review mode -> not editable
-        self.name_lbl.setText(f"[REVIEW]  {video_path.name}   ·   {self.nframes} frames   ·   "
-                              f"{self.fps:.2f} fps   ·   {csv_path.name}")
+        self._set_editing_enabled(False)  # read-only until the user ticks "Edit labels"
+        self._apply_timeline_editable()   # review + not editable -> no drag
+        self._update_review_ui()
+        self._update_review_title()
         self.slider.setRange(0, max(0, self.nframes - 1))
         self.show_frame(0)
         self.refresh()
-        self.status.showMessage(f"Review (read-only): {video_path.name} + {csv_path.name}")
+        self.status.showMessage(f"Review (read-only): {video_path.name} + {csv_path.name}"
+                                + ("" if self.review_schema in ("segments", "frames")
+                                   else "  — labels can't be saved back (multi-video/unknown schema)"))
+
+    # ---------- editable review (unlock + save the reviewed CSV) ----------
+    def _can_edit(self) -> bool:
+        """Editing is allowed in normal annotation, and in review only once unlocked."""
+        return (not self.review_mode) or self.review_editable
+
+    @staticmethod
+    def _csv_header(path) -> list:
+        try:
+            with open(path, newline="", encoding="utf-8") as fh:
+                return next(csv.reader(fh), []) or []
+        except OSError:
+            return []
+
+    def _detect_csv_schema(self, path) -> str:
+        """'segments' | 'frames' | 'frames_multi' | 'unknown', from the CSV header, so a
+        save can round-trip in the same format (and multi-video exports are refused)."""
+        cols = set(self._csv_header(path))
+        if {"start_frame", "end_frame"} <= cols:
+            return "segments"
+        if "frame" in cols and ("label" in cols or "phase" in cols):
+            return "frames_multi" if "video" in cols else "frames"
+        return "unknown"
+
+    def _mark_review_dirty(self):
+        if self.review_mode and self.review_editable and not self.review_dirty:
+            self.review_dirty = True
+            self._update_review_buttons()
+
+    def _restore_annotator(self):
+        """Put the session's own initials back in the annotator field after a review
+        showed the reviewed CSV's annotator there."""
+        if self._annot_before_review is not None:
+            self.annotator_edit.setText(self._annot_before_review)
+            self._annot_before_review = None
+
+    def _toggle_review_edit(self, on):
+        if not self.review_mode:
+            return
+        self.review_editable = on
+        self._set_review_editing(on)
+        self._apply_timeline_editable()
+        if on:
+            self._sync_note_field()          # bind the note field to the phase at the playhead
+        else:
+            self._reset_note_field()
+        self._update_review_title()
+        self._update_review_buttons()
+        self.status.showMessage("Review editing ON — fix labels, then Save to CSV / Save as…"
+                                if on else "Review editing OFF (read-only)")
+
+    def _set_review_editing(self, on):
+        """Enable the annotation controls for in-review editing, but NOT the folder-export
+        buttons (they target the folder's annotations/ layout, not the reviewed file).
+        The note field stays off for a per-frame file: that format has no notes column,
+        so an 'editable' note would silently vanish on save (review finding)."""
+        for b in self.label_btns:
+            b.setEnabled(on)
+        for wdg in (self.b_start, self.b_end, self.b_del,
+                    self.annotator_edit, self.edit_spans_btn):
+            wdg.setEnabled(on)
+        self.note_edit.setEnabled(on and self.review_schema == "segments")
+        self.export_btn.setEnabled(False)
+        self.export_all_btn.setEnabled(False)
+
+    def _update_review_ui(self):
+        inrev = self.review_mode
+        self.export_btn.setVisible(not inrev)     # export targets the folder layout -> hide in review
+        self.export_all_btn.setVisible(not inrev)
+        self.review_edit_chk.setVisible(inrev)    # the review-editing controls take their place
+        self.review_save_btn.setVisible(inrev)
+        self.review_saveas_btn.setVisible(inrev)
+        self.review_edit_chk.blockSignals(True)
+        self.review_edit_chk.setChecked(self.review_editable)
+        self.review_edit_chk.blockSignals(False)
+        self._update_review_buttons()
+
+    def _update_review_buttons(self):
+        roundtrippable = self.review_schema in ("segments", "frames")
+        can_save = self.review_mode and self.review_editable and roundtrippable and self.review_dirty
+        # Overwriting a per-frame file is only safe when its header is EXACTLY the canonical
+        # frame,time_s,label — otherwise saving would rename a 'phase' column / drop extra
+        # columns (e.g. model confidences). Save as… stays available: a NEW canonical file.
+        can_overwrite = can_save and (self.review_schema == "segments" or self.review_frames_canonical)
+        self.review_save_btn.setEnabled(can_overwrite)
+        self.review_saveas_btn.setEnabled(can_save)
+        if self.review_mode and self.review_editable and not roundtrippable:
+            tip = ("This CSV has a 'video' column (multi-video export) — it can't be round-tripped per video."
+                   if self.review_schema == "frames_multi" else "Unrecognized CSV schema — can't save back.")
+        elif can_save and not can_overwrite:
+            tip = ("This per-frame CSV has extra/renamed columns that an overwrite would destroy — "
+                   "use Save as… to write the edited labels to a new file.")
+        else:
+            tip = "Overwrite the opened CSV with the edited labels"
+        self.review_save_btn.setToolTip(tip)
+        self.review_saveas_btn.setToolTip("Write the edited labels to a new CSV file")
+
+    def _update_review_title(self):
+        if not self.review_mode:
+            return
+        tag = "REVIEW · editing" if self.review_editable else "REVIEW"
+        self.name_lbl.setText(f"[{tag}]  {self.review_video_path.name}   ·   {self.nframes} frames   ·   "
+                              f"{self.fps:.2f} fps   ·   {self.review_csv_path.name}")
+
+    def _confirm_leave_review(self) -> bool:
+        """True if it is OK to leave review now (no unsaved edits, or the user agrees to discard)."""
+        if not (self.review_mode and self.review_dirty):
+            return True
+        resp = QtWidgets.QMessageBox.question(
+            self, "Unsaved review edits",
+            f"You have unsaved edits to {self.review_csv_path.name}. Discard them and continue?",
+            QtWidgets.QMessageBox.StandardButton.Discard | QtWidgets.QMessageBox.StandardButton.Cancel)
+        return resp == QtWidgets.QMessageBox.StandardButton.Discard
+
+    def _save_review(self):
+        if self.review_schema == "frames" and not self.review_frames_canonical:
+            QtWidgets.QMessageBox.warning(
+                self, "Cannot overwrite",
+                "This per-frame CSV has extra or renamed columns that an overwrite would "
+                "destroy.\nUse Save as… to write the edited labels to a new file.")
+            return
+        self._write_review_csv(self.review_csv_path)
+
+    def _save_review_as(self):
+        path, _ = QtWidgets.QFileDialog.getSaveFileName(
+            self, "Save edited labels as", str(self.review_csv_path), "CSV (*.csv);;All files (*)")
+        if path:
+            self._write_review_csv(Path(path))
+
+    def _write_review_csv(self, path):
+        """Write the (edited) reviewed labels back in their ORIGINAL schema: a segment CSV
+        stays a segment CSV (labels + frames + notes), a per-frame CSV stays per-frame."""
+        if self.review_schema not in ("segments", "frames"):
+            QtWidgets.QMessageBox.warning(self, "Cannot save",
+                "This labels file can't be saved back (multi-video or unrecognized schema).")
+            return
+        path = Path(path)
+        if (self.review_schema == "frames" and not self.review_frames_canonical
+                and path == self.review_csv_path):     # Save as… pointed back at the original
+            QtWidgets.QMessageBox.warning(
+                self, "Cannot overwrite",
+                "Overwriting this per-frame CSV would rename/drop its extra columns — "
+                "choose a different file name.")
+            return
+        lines = self._overlap_lines(self.segments, self.fps)
+        if lines:
+            resp = QtWidgets.QMessageBox.question(
+                self, "Phase overlaps detected",
+                f"{len(lines)} overlapping phase pair(s):\n\n" + "\n".join(lines) + "\n\nSave anyway?",
+                QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
+            if resp != QtWidgets.QMessageBox.StandardButton.Yes:
+                self.status.showMessage("Save cancelled (phase overlaps).")
+                return
+        if path.exists():
+            resp = QtWidgets.QMessageBox.question(
+                self, "Overwrite file",
+                f"Overwrite {path.name} with the edited labels ({self.review_schema} format)?",
+                QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
+            if resp != QtWidgets.QMessageBox.StandardButton.Yes:
+                return
+        if self.review_schema == "segments":
+            # PRESERVE the file's own provenance columns; only fall back to parsing the
+            # video filename when the original CSV carried none (review finding: saving
+            # must not silently re-attribute someone else's annotations).
+            if self._review_prov:
+                vid, subj, side = (self._review_prov.get("video_id", ""),
+                                   self._review_prov.get("subject", ""),
+                                   self._review_prov.get("side", ""))
+            else:
+                vid, subj, side = self._parse_name(self.review_video_path.stem)
+            save_segments(path, self.segments, self.fps, video_id=vid, subject=subj, side=side,
+                          annotator=self.annotator_edit.text().strip())
+        else:                                        # frames: overwrite per-frame labels
+            export_frames_csv(path, self.segments, self.nframes, self.fps)
+            self.review_frames_canonical = True      # what we just wrote IS the canonical header
+        self.review_csv_path = path                  # Save As makes the new file the current document
+        self.review_dirty = False
+        self._update_review_title()
+        self._update_review_buttons()
+        self.status.showMessage(f"Saved edited labels -> {path}")
 
     # ---------- labeling ----------
     def set_active_label(self, idx):
-        if self.review_mode:                        # read-only QC: ignore the digit hotkeys
+        if not self._can_edit():                    # read-only QC: ignore the digit hotkeys
             return
         changed = idx != self.active_idx
         self.active_idx = idx
@@ -1442,8 +1682,8 @@ class Annotator(QtWidgets.QMainWindow):
     def _sync_note_field(self):
         """Bind the Note field to the phase under the playhead: show that phase's note and
         route edits to it. On unlabeled frames it unbinds and stages the next Mark end.
-        Skipped in review mode and while a mark is pending (so a staged note isn't clobbered)."""
-        if self.review_mode or self.pending is not None:
+        Skipped while editing is off (read-only review) and while a mark is pending."""
+        if not self._can_edit() or self.pending is not None:
             return
         if self.note_edit.hasFocus():
             return                            # user is actively typing -> never clobber/rebind mid-edit
@@ -1460,10 +1700,13 @@ class Annotator(QtWidgets.QMainWindow):
         """Live-write the Note field into the phase it is bound to; the disk save is debounced.
         When bound to nothing (unlabeled/creating) the text stages the next Mark end, as before."""
         seg = self._note_seg
-        if self.review_mode or seg is None or not any(seg is s for s in self.segments):
+        if not self._can_edit() or seg is None or not any(seg is s for s in self.segments):
             return                            # staging, or the bound phase was merged/deleted away
         seg[3] = self.note_edit.toPlainText().strip()
-        self._note_timer.start(400)           # notes don't touch the per-frame export, so leave `exported`
+        if self.review_mode:                  # editable review: mark dirty, persist on explicit Save
+            self._mark_review_dirty()
+        else:
+            self._note_timer.start(400)       # notes don't touch the per-frame export, so leave `exported`
 
     def _reset_note_field(self):
         """Hard reset for video/folder/review changes: unbind and clear, so a staged note (or a
@@ -1475,7 +1718,7 @@ class Annotator(QtWidgets.QMainWindow):
         self.note_edit.blockSignals(False)
 
     def mark_start(self):
-        if self.cap is None or self.review_mode:
+        if self.cap is None or not self._can_edit():
             return
         if self._note_seg is not None:        # leaving a phase's note -> stage a fresh one for this mark
             self._note_seg = None
@@ -1486,7 +1729,7 @@ class Annotator(QtWidgets.QMainWindow):
         self._log(f"mark start @ frame {self.cur} ({self.cur / self.fps:.1f}s)  label={LABEL_NAMES[self.active_idx]}")
 
     def mark_end(self):
-        if self.review_mode:
+        if not self._can_edit():
             return
         if self.cap is None or self.pending is None:
             self.status.showMessage("Press 'Mark start (S)' first."); return
@@ -1511,7 +1754,7 @@ class Annotator(QtWidgets.QMainWindow):
                   + ("  [merged with adjacent same-label span]" if merged else ""))
 
     def delete_at_playhead(self):
-        if self.review_mode:
+        if not self._can_edit():
             return
         hit = [seg for seg in self.segments if seg[0] <= self.cur <= seg[1]]
         if hit:
@@ -1577,7 +1820,8 @@ class Annotator(QtWidgets.QMainWindow):
     def _save_segments(self):
         # Persist against the video actually in memory (loaded_idx), NOT the live combo
         # selection — otherwise switching/closing writes these segments to the wrong file.
-        if self.review_mode:                        # read-only QC: never write back
+        if self.review_mode:                        # review never auto-writes; editable review saves on demand
+            self._mark_review_dirty()               # ...but record that an edit is pending an explicit Save
             return
         if not (0 <= self.loaded_idx < len(self.videos)):
             return
@@ -1660,6 +1904,9 @@ class Annotator(QtWidgets.QMainWindow):
         self._log(f"export all-videos CSV -> {out.name}")
 
     def closeEvent(self, ev):
+        if not self._confirm_leave_review():        # unsaved review edits -> let the user cancel the close
+            ev.ignore()
+            return
         self._note_timer.stop()
         self._save_segments()          # in-memory notes are already on their segments -> persisted here
         if self.cap is not None:
