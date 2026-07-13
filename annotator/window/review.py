@@ -63,6 +63,7 @@ class ReviewMixin:
         self.review_dirty = False
         self.review_video_path = Path(video_path)
         self.review_csv_path = Path(csv_path)
+        self._review_csv_stale = False     # fresh snapshot of the file as of now
         self.review_schema = self._detect_csv_schema(csv_path)
         self.review_frames_canonical = (self.review_schema == "frames"
                                         and self._csv_header(csv_path) == ["frame", "time_s", "label"])
@@ -240,9 +241,15 @@ class ReviewMixin:
                 self.status.showMessage("Save cancelled (phase overlaps).")
                 return
         if path.exists():
+            if path == self.review_csv_path and self._review_csv_stale:
+                # the file changed underneath (the Phase Annotation tab rewrote it after we
+                # read it) — a generic overwrite prompt would hide that those changes die here
+                msg = (f"{path.name} was modified by the Phase Annotation tab AFTER you opened "
+                       "it here.\nOverwriting will discard those newer changes. Overwrite anyway?")
+            else:
+                msg = f"Overwrite {path.name} with the edited labels ({self.review_schema} format)?"
             resp = QtWidgets.QMessageBox.question(
-                self, "Overwrite file",
-                f"Overwrite {path.name} with the edited labels ({self.review_schema} format)?",
+                self, "Overwrite file", msg,
                 QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
             if resp != QtWidgets.QMessageBox.StandardButton.Yes:
                 return
@@ -263,6 +270,8 @@ class ReviewMixin:
             self.review_frames_canonical = True      # what we just wrote IS the canonical header
         self.review_csv_path = path                  # Save As makes the new file the current document
         self.review_dirty = False
+        self._review_csv_stale = False               # our content IS the file now
         self._update_review_title()
         self._update_review_buttons()
         self.status.showMessage(f"Saved edited labels -> {path}")
+        self.csv_written.emit(str(path))             # let a sibling tab holding this file adopt it

@@ -34,6 +34,10 @@ class Annotator(UiMixin, StorageMixin, PlaybackMixin, EditingMixin,
     and as a tab inside MainWindow. `mode` picks which controls the canvas shows:
     'annotate' = folder videos + export; 'review' = open a video + CSV to view/edit."""
 
+    # emitted with the path whenever this canvas writes (or removes) a labels CSV, so a
+    # sibling canvas holding the same file can stay coherent instead of clobbering it
+    csv_written = QtCore.Signal(str)
+
     def __init__(self, video_dir: Path = VIDEO_DIR, mode: str = "annotate"):
         super().__init__()
         self.mode = mode
@@ -63,6 +67,7 @@ class Annotator(UiMixin, StorageMixin, PlaybackMixin, EditingMixin,
         self.review_dirty = False    # unsaved edits made in editable review
         self._review_return_idx = -1 # combo index to restore if the user cancels leaving review
         self._review_prov = {}       # the reviewed CSV's original video_id/subject/side/annotator
+        self._review_csv_stale = False  # the reviewed file was rewritten by the sibling tab after open
         self._annot_before_review = None  # session annotator initials to restore after review
         self._play_dir = 1           # playback direction: +1 forward, -1 reverse
         self._note_seg = None        # segment the Note field is bound to (edits it); None = staging next mark
@@ -109,12 +114,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self.move(avail.topLeft())
 
         self.tabs = QtWidgets.QTabWidget()
+        # keyboard traversal must never park focus on the tab bar: with per-tab shortcuts
+        # that would deaden Space/S/E and turn the arrow keys into tab switching
+        self.tabs.tabBar().setFocusPolicy(Qt.NoFocus)
         self.annotate_tab = Annotator(video_dir, mode="annotate")
         self.review_tab = Annotator(video_dir, mode="review")
         self.tabs.addTab(self.annotate_tab, "Phase Annotation")
         self.tabs.addTab(self.review_tab, "Review")
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self.setCentralWidget(self.tabs)
+        # both tabs can hold the SAME annotations CSV (the review tab can open the video the
+        # annotate tab has loaded); cross-wire their write notifications so neither ever
+        # overwrites the other's save with a stale in-memory copy
+        self.annotate_tab.csv_written.connect(self.review_tab._on_sibling_csv_written)
+        self.review_tab.csv_written.connect(self.annotate_tab._on_sibling_csv_written)
         self.annotate_tab.setFocus()
 
     def canvases(self):

@@ -307,6 +307,13 @@ video and so is refused. Opening another video, or closing the app, with unsaved
 prompts first. Because the Review tab is independent of the Phase Annotation tab, a
 video can be reviewed without disturbing an annotation session in progress.
 
+The two tabs may even hold the \emph{same} annotations CSV --- reviewing the very video
+that is open for annotation --- and stay coherent: a review-tab save is adopted by the
+Phase Annotation tab immediately (its in-memory copy reloads, so a later autosave
+carries the fix forward rather than reverting it), and if the annotation tab rewrites
+the file after the review copy was read, \textbf{Save to CSV} warns that the file
+changed underneath before overwriting.
+
 % ---------------- 6 ----------------
 \section{Phase taxonomy}
 The default labels follow the PI-agreed taxonomy and are configured in one place

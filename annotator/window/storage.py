@@ -155,11 +155,41 @@ class StorageMixin:
             # "started" ● markers and the videos-started counter stay honest
             if seg_path.exists():
                 seg_path.unlink()
+                self.csv_written.emit(str(seg_path))   # tell the sibling tab the file is gone
             return
         video_id, subject, side = self._parse_name(path.stem)
         save_segments(seg_path, self.segments, self.fps,
                       video_id=video_id, subject=subject, side=side,
                       annotator=self.annotator_edit.text().strip())
+        self.csv_written.emit(str(seg_path))           # keep the sibling tab's copy coherent
+
+    def _on_sibling_csv_written(self, path_str):
+        """The other tab wrote (or removed) a labels CSV. Keep this canvas coherent with
+        the disk so the two tabs can never clobber each other (review finding):
+          * annotate canvas: if it is the file backing OUR loaded video, adopt it —
+            reload the segments from disk, so our autosaves carry the sibling's save
+            forward instead of reverting it with a stale in-memory copy;
+          * review canvas: if it is the file we are reviewing, flag the snapshot as
+            out of date so Save warns before overwriting the newer content."""
+        path = Path(path_str)
+        if self.review_mode:
+            if self.review_csv_path is not None and path == Path(self.review_csv_path):
+                self._review_csv_stale = True
+                self.status.showMessage("Heads-up: the Phase Annotation tab rewrote this CSV after you "
+                                        "opened it — Save will ask before overwriting those changes.")
+            return
+        if not (0 <= self.loaded_idx < len(self.videos)):
+            return
+        video = self.videos[self.loaded_idx]
+        if path != self._segments_path(video):
+            return
+        self._note_timer.stop()                        # a pending note write targets dead objects
+        self._note_seg = None
+        self.segments = self._load_segments(video)
+        self.exported = False                          # the per-frame export no longer matches
+        self.refresh()
+        self.status.showMessage(f"Annotations for {video.name} were saved from the Review tab — reloaded here.")
+        self._log("reloaded annotations (rewritten by the Review tab)")
 
     # ---------- action log ----------
     def _log_path(self, path: Path) -> Path:
