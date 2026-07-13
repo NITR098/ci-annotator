@@ -42,6 +42,12 @@ class UiMixin:
         top.addWidget(self.prev_vid)
         top.addWidget(self.next_vid)
         top.addWidget(self.done_lbl)
+        # invisible filler that takes over the videos-dropdown's stretch when the
+        # picker is hidden (review tab), so the right logo stays flush right
+        self._top_spacer = QtWidgets.QWidget()
+        self._top_spacer.setSizePolicy(QtWidgets.QSizePolicy.Expanding, QtWidgets.QSizePolicy.Minimum)
+        self._top_spacer.hide()
+        top.addWidget(self._top_spacer, 1)
         # top-right logo (BAGL lab) — loaded from assets/
         self.logo_right = QtWidgets.QLabel()
         if asset(RIGHT_LOGO).exists():
@@ -269,6 +275,7 @@ class UiMixin:
             for wdg in (self.folder_btn, self._videos_lbl, self.video_box, self.prev_vid,
                         self.next_vid, self.done_lbl, self.export_btn, self.export_all_btn):
                 wdg.hide()
+            self._top_spacer.show()    # keep the right logo flush right without the videos dropdown
             self.review_btn.setText("Open video + labels…")
             self.review_btn.setToolTip("Open a video + labels CSV to review (and optionally edit)")
         else:
