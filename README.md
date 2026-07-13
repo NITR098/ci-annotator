@@ -10,9 +10,7 @@ The window has two tabs — **Phase Annotation** (folder-based labeling) and
 **Review** (open any video + labels CSV to check and optionally fix) — each an
 independent workspace with its own video, timeline, and state.
 
-<!-- Review-tab screenshot placeholder: capture the Review tab (open a video + labels CSV,
-     tick "Edit labels", Save to CSV) as assets/review_tab_screenshot.png, then uncomment: -->
-<!-- ![The Review tab](assets/review_tab_screenshot.png) -->
+![The Review tab](assets/review_tab_screenshot.png)
 
 **Full user guide:** the annotation workflow, timeline editing, review mode,
 phase taxonomy, keyboard shortcuts, and CSV file formats are all documented in
