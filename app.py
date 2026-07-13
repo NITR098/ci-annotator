@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-CI Phase Annotator -- launcher.
+CI Phase Annotator -- launcher. Opens the tabbed window (Phase Annotation | Review).
 
 The implementation lives in the annotator/ package (widgets/, window/, core.py,
 paths.py); this thin entry point keeps `python app.py` and the PyInstaller spec

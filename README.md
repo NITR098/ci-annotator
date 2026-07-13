@@ -49,9 +49,12 @@ as you go, so you can stop and resume anytime.
   no-overlap cue), right-click **relabel**, and an **Edit spans…** table for
   typing exact frame numbers
 - **Per-phase notes** bound to the phase under the playhead
+- **Resume** (`⟲` / `R`) — jump straight back to where annotation left off;
+  `Space` always pauses playback, in either direction
 - **Overlap check on export** — only cross-phase conflicts are flagged
-- **Review mode** — play any video against any labels CSV read-only; tick
-  **Edit labels** to fix and save back to the same file
+- **Review tab** — play any video against any labels CSV read-only; tick
+  **Edit labels** to fix and save back to the same file (kept coherent with the
+  Phase Annotation tab even when both hold the same CSV)
 - **Action log** per video, so every labeling decision is auditable
 
 ## 3. Code layout
@@ -113,7 +116,7 @@ scratch, delete `build/` and `dist/` first.
 
 This tool was written by Ehsan Khodapanah Aghdam as part of the
 [Biomedical Image Analysis for Image-Guided Interventions Laboratory (BAGL)](https://my.vanderbilt.edu/bagl/),
-led by [Dr. Jack H. Noble](https://my.vanderbilt.edu/jacknoble/) at **Vanderbilt University**.
+led by [Dr. Jack H. Noble](https://www.vanderbilt.edu/vise/people/jack-noble/) at **Vanderbilt University**.
 
 For questions or feedback, reach out to the author at
 [ehsan.khodapanah.aghdam@vanderbilt.edu](mailto:ehsan.khodapanah.aghdam@vanderbilt.edu).
