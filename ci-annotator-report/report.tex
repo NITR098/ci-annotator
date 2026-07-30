@@ -188,6 +188,23 @@ The canvas within each tab follows the agreed sketch:
   sessions can be paused and resumed.
 \end{enumerate}
 
+By default the CSVs live in \code{annotations/} next to the videos, but the
+\textbf{Annotations\ldots} button redirects both reading and saving to any folder
+--- the way to \emph{revisit an earlier annotation pass without touching the
+original files}. On switching, the tool offers to copy the current CSVs (with
+their per-frame exports, so the exported state carries over) into the new folder
+to continue editing the copies, or to copy nothing for a clean re-annotation;
+either way the original folder is never written again. Files already in the
+chosen folder are never overwritten --- the dialog names them, and those versions
+become the working copies. Copies are atomic and any failure aborts the switch
+outright, and each redirected folder is stamped with the video folder it belongs
+to, so accidentally reusing it for a different set of videos is flagged first.
+Everything follows the active folder --- autosave, the per-frame exports, the
+combined \code{all\_frames\_labels.csv}, the action logs, and the \textbullet\
+started markers --- and the button reads \textbf{Annotations*\ldots} (with the
+full path in its tooltip) while redirected. Choosing a new video folder returns
+to that folder's own default.
+
 After scrubbing or watching ahead, the \textbf{$\circlearrowleft$ Resume} button
 (or \textbf{R}) jumps straight back to where annotation left off, pausing
 playback: if a \emph{Mark start} is open it returns to that pending start (press

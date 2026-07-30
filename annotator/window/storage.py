@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import csv
+import os
+import shutil
 import cv2
 from datetime import datetime
 from pathlib import Path
@@ -42,10 +44,14 @@ class StorageMixin:
             self._update_review_ui()          # hide the review-editing bar
         self.video_dir = Path(folder)
         self.videos = list_videos(self.video_dir)
+        # a new folder always starts on its own default annotations dir; the user can
+        # redirect it afterwards with the Annotations… button (per-folder setting)
+        self._annot_custom = False
         self.annot_dir = self.video_dir / ANNOT_DIRNAME
         self.annot_dir.mkdir(exist_ok=True) if self.videos else None
         self.log_dir = self.video_dir / LOG_DIRNAME
         self.log_dir.mkdir(exist_ok=True) if self.videos else None
+        self._update_annot_ui()
         self.video_box.blockSignals(True)
         self.video_box.clear()
         for p in self.videos:
@@ -57,7 +63,152 @@ class StorageMixin:
             self.status.showMessage(f"No videos found in {self.video_dir}")
 
     def _has_annot(self, p: Path) -> bool:
-        return (self.video_dir / ANNOT_DIRNAME / f"{p.stem}.csv").exists()
+        return (self.annot_dir / f"{p.stem}.csv").exists()
+
+    # ---------- annotations folder (redirect reads/writes away from the originals) ----------
+    def _choose_annot_dir(self):
+        """Pick the folder the annotation CSVs are read from and saved to. Redirecting it
+        lets the user re-annotate (or correct) already-annotated videos WITHOUT touching
+        the original CSVs: work continues in the chosen folder, originals stay put."""
+        if self.review_mode or not self.videos:
+            return
+        d = QtWidgets.QFileDialog.getExistingDirectory(
+            self, "Choose annotations folder", str(self.annot_dir))
+        if d:
+            self._set_annot_dir(Path(d))
+
+    def _set_annot_dir(self, new_dir: Path):
+        new_dir = Path(new_dir)
+        if new_dir == self.annot_dir:
+            return
+        if self._loaded:
+            self._note_timer.stop()
+            self._save_segments()             # flush in-memory work to the OLD folder first
+        is_default = new_dir == self.video_dir / ANNOT_DIRNAME
+        # A custom folder remembers which video folder it belongs to (.annot_source), so
+        # reusing it for a DIFFERENT video folder — where same-named videos would silently
+        # cross-contaminate and overwrite each other's passes — is flagged first.
+        marker = new_dir / ".annot_source"
+        if not is_default and marker.exists():
+            try:
+                src = marker.read_text(encoding="utf-8").strip()
+            except OSError:
+                src = ""
+            if src and src != str(self.video_dir):
+                resp = QtWidgets.QMessageBox.question(
+                    self, "Folder belongs to another video folder",
+                    f"{new_dir}\nholds annotations for a different video folder:\n{src}\n\n"
+                    "Using it here risks mixing unrelated passes. Continue anyway?",
+                    QtWidgets.QMessageBox.StandardButton.Yes
+                    | QtWidgets.QMessageBox.StandardButton.Cancel)
+                if resp != QtWidgets.QMessageBox.StandardButton.Yes:
+                    return
+        have_now = [p for p in self.videos if self._has_annot(p)]
+        overlap = [p for p in have_now if (new_dir / f"{p.stem}.csv").exists()]
+        missing_there = [p for p in have_now if p not in overlap]
+
+        def _names(ps):
+            return ", ".join(p.stem for p in ps[:6]) + (", …" if len(ps) > 6 else "")
+
+        copied = 0
+        if missing_there:                     # current work exists that the new folder lacks
+            msg = (f"{len(missing_there)} current annotation CSV(s) do not exist in\n{new_dir}\n"
+                   f"({_names(missing_there)})\n\n")
+            if overlap:                       # be explicit: existing files there win, always
+                msg += (f"{len(overlap)} already exist there and those versions will be used "
+                        f"as-is — existing files are never overwritten ({_names(overlap)}).\n\n")
+            msg += ("Yes — copy the missing one(s) there and continue editing the copies\n"
+                    "        (the files in the current folder are left untouched)\n"
+                    "No — copy nothing: the folder's own CSVs (if any) are used,\n"
+                    "        videos without one start empty\n"
+                    "Cancel — keep the current annotations folder")
+            resp = QtWidgets.QMessageBox.question(
+                self, "Bring the current annotations along?", msg,
+                QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.No
+                | QtWidgets.QMessageBox.StandardButton.Cancel)
+            if resp == QtWidgets.QMessageBox.StandardButton.Cancel:
+                return
+            if resp == QtWidgets.QMessageBox.StandardButton.Yes:
+                try:
+                    new_dir.mkdir(parents=True, exist_ok=True)
+                    for p in missing_there:   # labels + their per-frame export, so the
+                        for src_f in (self._segments_path(p), self._export_path(p)):
+                            if not src_f.exists():           # exported state carries over
+                                continue                     # (else the export-required guard
+                            dst = new_dir / src_f.name       # would block every video switch)
+                            if dst.exists():
+                                continue                     # never overwrite the target's files
+                            tmp = dst.with_name(dst.name + ".part")
+                            shutil.copy2(src_f, tmp)         # atomic: an interrupted copy can
+                            os.replace(tmp, dst)             # never leave a torn CSV behind
+                        copied += 1
+                except OSError as exc:
+                    for part in new_dir.glob("*.part"):      # best-effort temp cleanup
+                        try:
+                            part.unlink()
+                        except OSError:
+                            pass
+                    QtWidgets.QMessageBox.warning(
+                        self, "Copy failed",
+                        f"Could not copy the annotation CSVs to\n{new_dir}\n\n{exc}\n\n"
+                        "The annotations folder was NOT changed — you are still working "
+                        "in the current one.")
+                    return                                   # do NOT switch on failure
+        elif overlap:
+            # nothing to copy, but the target's existing CSVs would silently become the
+            # working copies — say so instead of switching without a word
+            resp = QtWidgets.QMessageBox.question(
+                self, "Use this folder's annotations?",
+                f"All {len(overlap)} annotation CSV(s) already exist in\n{new_dir}\n"
+                f"({_names(overlap)})\n\nThose versions will be loaded and become the working "
+                "copies (the current folder stays untouched). Continue?",
+                QtWidgets.QMessageBox.StandardButton.Yes
+                | QtWidgets.QMessageBox.StandardButton.Cancel)
+            if resp != QtWidgets.QMessageBox.StandardButton.Yes:
+                return
+        old = self.annot_dir
+        self.annot_dir = new_dir
+        self._annot_custom = not is_default
+        if self._annot_custom:                # stamp the folder's provenance (best-effort)
+            try:
+                new_dir.mkdir(parents=True, exist_ok=True)
+                marker.write_text(str(self.video_dir), encoding="utf-8")
+            except OSError:
+                pass
+        # keep the ORIGINAL tree untouched when redirected: logs move with the folder
+        self.log_dir = (self.annot_dir / LOG_DIRNAME) if self._annot_custom \
+            else (self.video_dir / LOG_DIRNAME)
+        self._update_annot_ui()
+        # reload the loaded video's state from the new folder; an open Mark start (just a
+        # frame number) and a STAGED note survive — only a note bound to the old segment
+        # objects must be dropped (the reload re-binds via refresh -> _sync_note_field)
+        if 0 <= self.loaded_idx < len(self.videos):
+            path = self.videos[self.loaded_idx]
+            self._note_timer.stop()
+            if self._note_seg is not None:
+                self._reset_note_field()
+            self.segments = self._load_segments(path)
+            self.refresh()
+            self._load_log_view(path)
+            self.exported = self._export_path(path).exists()
+        self.video_box.blockSignals(True)     # refresh every ● started marker
+        for i, p in enumerate(self.videos):
+            self.video_box.setItemText(i, ("● " if self._has_annot(p) else "○ ") + p.name)
+        self.video_box.blockSignals(False)
+        self.status.showMessage(f"Annotations folder: {new_dir}"
+                                + (f"  ({copied} CSV(s) copied in)" if copied else ""))
+        self._log(f"annotations folder -> {new_dir}  (was {old})"
+                  + (f"  [{copied} CSV(s) copied in]" if copied else ""))
+
+    def _update_annot_ui(self):
+        """Reflect the active annotations folder on its button (tooltip + marker)."""
+        if not hasattr(self, "annot_btn"):
+            return
+        self.annot_btn.setText("Annotations*…" if self._annot_custom else "Annotations…")
+        self.annot_btn.setToolTip("Annotation CSVs are read from and saved to:\n"
+                                  f"{self.annot_dir}"
+                                  + ("" if not self._annot_custom else
+                                     "\n(redirected — the video folder's own annotations/ is untouched)"))
 
     def _step_video(self, d):
         if self.videos:
@@ -127,7 +278,7 @@ class StorageMixin:
         return self.videos[i] if 0 <= i < len(self.videos) else None
 
     def _segments_path(self, path: Path) -> Path:
-        return self.video_dir / ANNOT_DIRNAME / f"{path.stem}.csv"
+        return self.annot_dir / f"{path.stem}.csv"
 
     def _load_segments(self, path: Path):
         return load_segments(self._segments_path(path))
@@ -193,7 +344,7 @@ class StorageMixin:
 
     # ---------- action log ----------
     def _log_path(self, path: Path) -> Path:
-        return self.video_dir / LOG_DIRNAME / f"{path.stem}.log"
+        return self.log_dir / f"{path.stem}.log"
 
     def _load_log_view(self, path: Path):
         """Show the saved log for this video (so past sessions are visible too)."""

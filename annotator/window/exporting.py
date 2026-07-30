@@ -73,7 +73,10 @@ class ExportMixin:
         return self._segments_path(path).with_name(f"{path.stem}_frames.csv")
 
     def export_current(self, out_path: Path | None = None):
-        path = self.current_path()
+        # Export the video actually in memory (loaded_idx), NOT the live combo selection —
+        # they can diverge transiently, and exporting the wrong file would pair one video's
+        # name with another's labels (mirrors the _save_segments fix).
+        path = self.videos[self.loaded_idx] if 0 <= self.loaded_idx < len(self.videos) else None
         if path is None:
             return None
         if not self._confirm_overlaps(self.segments, scope=path.name):
@@ -93,7 +96,9 @@ class ExportMixin:
         if not self._confirm_overlaps_all():
             self.status.showMessage("Export cancelled (phase overlaps).")
             return
-        out = self.video_dir / "all_frames_labels.csv"
+        # with a redirected annotations folder the combined export belongs there too,
+        # so the original video tree stays untouched
+        out = (self.annot_dir if self._annot_custom else self.video_dir) / "all_frames_labels.csv"
         with out.open("w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
             w.writerow(["video", "frame", "time_s", "label"])

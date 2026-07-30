@@ -47,6 +47,7 @@ class Annotator(UiMixin, StorageMixin, PlaybackMixin, EditingMixin,
         self.video_dir = Path(video_dir)
         self.annot_dir = self.video_dir / ANNOT_DIRNAME   # overwritten by load_folder in annotate mode
         self.log_dir = self.video_dir / LOG_DIRNAME
+        self._annot_custom = False   # annotations redirected away from <video folder>/annotations?
         self.videos: list[Path] = []
         self.cap = None
         self.nframes = 0

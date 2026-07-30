@@ -26,6 +26,10 @@ class UiMixin:
         top.addWidget(self.logo_left)
         self.folder_btn = QtWidgets.QPushButton("Folder…")
         self.folder_btn.clicked.connect(self._choose_folder)
+        # where the annotation CSVs are read from / saved to (redirectable, so an earlier
+        # annotation pass can be corrected or redone without touching the originals)
+        self.annot_btn = QtWidgets.QPushButton("Annotations…")
+        self.annot_btn.clicked.connect(self._choose_annot_dir)
         self.video_box = QtWidgets.QComboBox()
         self.video_box.setMinimumWidth(420)
         self.video_box.currentIndexChanged.connect(self.open_video)
@@ -37,6 +41,7 @@ class UiMixin:
         self.done_lbl = QtWidgets.QLabel("")
         self._videos_lbl = QtWidgets.QLabel("videos:")
         top.addWidget(self.folder_btn)
+        top.addWidget(self.annot_btn)
         top.addWidget(self._videos_lbl)
         top.addWidget(self.video_box, 1)
         top.addWidget(self.prev_vid)
@@ -262,6 +267,7 @@ class UiMixin:
         root.addWidget(self.status)
         self.set_active_label(0)
         self._apply_mode()
+        self._update_annot_ui()    # initial annotations-folder tooltip
 
     OVERVIEW_VIEW_H = 46               # Overview bar height
     TRACKS_VIEW_H = 110                # Tracks page viewport (~4 rows); scrolls beyond that
@@ -272,8 +278,9 @@ class UiMixin:
         folder/videos picker and the folder-export buttons and turns Review… into its
         'Open video + labels…' entry point."""
         if self.mode == "review":
-            for wdg in (self.folder_btn, self._videos_lbl, self.video_box, self.prev_vid,
-                        self.next_vid, self.done_lbl, self.export_btn, self.export_all_btn):
+            for wdg in (self.folder_btn, self.annot_btn, self._videos_lbl, self.video_box,
+                        self.prev_vid, self.next_vid, self.done_lbl, self.export_btn,
+                        self.export_all_btn):
                 wdg.hide()
             self._top_spacer.show()    # keep the right logo flush right without the videos dropdown
             self.review_btn.setText("Open video + labels…")

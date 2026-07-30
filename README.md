@@ -41,6 +41,9 @@ as you go, so you can stop and resume anytime.
 ## 2. Features at a glance
 
 - **Tabbed workspace** — independent **Phase Annotation** and **Review** tabs
+- **Redirectable annotations folder** (`Annotations…`) — redo or correct an
+  earlier annotation pass in a separate folder, copying the existing CSVs in or
+  starting fresh; the originals are never touched
 - **13-label phase taxonomy** (editable in `annotator/core.py`), hotkeys `1`–`9`
 - **Two timeline views** — compact Overview bar and per-phase Tracks rows
 - **Non-destructive editing** — drag boundaries (with snap-to-touch + a green
@@ -82,10 +85,13 @@ annotator/
     ├── labeling.py          # label buttons, mark start/end, note binding
     ├── review.py            # Review mode + Edit labels + CSV save-back
     └── exporting.py         # overlap checks, per-frame exports
+tests/                       # headless regression suites (offscreen Qt, no display needed)
 ```
 
 `annotator/core.py` has no Qt/OpenCV imports, so its data logic is unit-tested on
-its own.
+its own. The `tests/` suites drive the real widgets offscreen
+(`QT_QPA_PLATFORM=offscreen`); run any of them directly, e.g.
+`python tests/regression_test.py`.
 
 ## 4. Build a standalone app (Windows / macOS / Linux)
 
