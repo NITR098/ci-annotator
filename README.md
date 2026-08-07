@@ -15,6 +15,7 @@ independent workspace with its own video, timeline, and state.
 **Full user guide:** the annotation workflow, timeline editing, review mode,
 phase taxonomy, keyboard shortcuts, and CSV file formats are all documented in
 [`ci-annotator-report/report.pdf`](ci-annotator-report/report.pdf).
+Release history is in [`CHANGELOG.md`](CHANGELOG.md).
 
 ## 1. Quick start
 
