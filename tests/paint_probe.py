@@ -1,7 +1,9 @@
 import os, sys
+from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-sys.path.insert(0, r"C:\Users\engte\Documents\Files\Cohlear_Implant\ci-annotator")
-os.chdir(r"C:\Users\engte\Documents\Files\Cohlear_Implant\ci-annotator")
+AD = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(AD))
+os.chdir(AD)
 from PySide6 import QtWidgets, QtGui
 import app as ci, core
 app = QtWidgets.QApplication.instance() or QtWidgets.QApplication(sys.argv)

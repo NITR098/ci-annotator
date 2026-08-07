@@ -303,6 +303,18 @@ The single-video export writes its report to that video's own
 at its own frame rate --- and writes one combined report to a folder-level
 \code{logs/\_export.log}, so no video's log is charged with another's overlaps.
 
+Answering \emph{Export anyway} is a deliberate choice, and it is \textbf{remembered}
+rather than forgotten with the dialog. Two surfaces carry it. A sidecar
+\code{<video>\_overlaps.txt} is written next to the CSVs listing the pairs and their
+frame ranges, so the override is visible in the folder listing months later; a
+later clean export deletes it. And while the loaded labels still overlap, a standing
+red banner sits on the video naming the count and pointing at \textbf{Edit
+spans\ldots} --- shown on load, kept in sync with every edit, independent of the
+\emph{phase banner} checkbox, and equally present in the Review tab. Without these,
+a knowing override was indistinguishable from a clean file: the per-frame export
+resolves each contested frame by paint order (Section~\ref{sec:model}) and records
+nothing about the conflict.
+
 \subsection{The Review tab}
 \label{sec:review}
 The \textbf{Review} tab plays any video against any labels file for visual
@@ -363,6 +375,7 @@ so \code{Unknown}, \code{Hand Occlusion}, \code{Blurry} and \code{Junk} are sele
 
 % ---------------- 7 ----------------
 \section{Data model and file formats}
+\label{sec:model}
 The source of truth is a per-video list of \emph{segments}, auto-saved as
 \code{annotations/<video>.csv} in a schema that records frame indices, the same
 boundaries in seconds, the source \code{fps}, and provenance (\code{annotator},
@@ -388,7 +401,10 @@ frame,time_s,label
 
 \noindent \textbf{Export (all)} writes a single
 \code{all\_frames\_labels.csv} in the video folder, with an extra \code{video}
-column covering every video there. Both exports first run the overlap check of
+column covering every video there. Either export may also leave a plain-text
+\code{<video>\_overlaps.txt} beside the CSVs: the record of an \emph{Export anyway}
+override (Section~\ref{sec:overlap}), removed again by the next clean export. Both
+exports first run the overlap check of
 Section~\ref{sec:overlap}; review mode (Section~\ref{sec:review}) reads either the
 segment CSV or the per-frame CSV, detecting the schema from its columns.
 

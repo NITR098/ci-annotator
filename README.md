@@ -52,7 +52,9 @@ as you go, so you can stop and resume anytime.
 - **Per-phase notes** bound to the phase under the playhead
 - **Resume** (`⟲` / `R`) — jump straight back to where annotation left off;
   `Space` always pauses playback, in either direction
-- **Overlap check on export** — only cross-phase conflicts are flagged
+- **Overlap check on export** — only cross-phase conflicts are flagged, and an
+  “Export anyway” override is remembered: a `<video>_overlaps.txt` sits beside the
+  CSVs and a standing banner warns on the video until the overlaps are resolved
 - **Review tab** — play any video against any labels CSV read-only; tick
   **Edit labels** to fix and save back to the same file (kept coherent with the
   Phase Annotation tab even when both hold the same CSV)

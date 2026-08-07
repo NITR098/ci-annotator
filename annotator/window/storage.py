@@ -132,7 +132,8 @@ class StorageMixin:
                 try:
                     new_dir.mkdir(parents=True, exist_ok=True)
                     for p in missing_there:   # labels + their per-frame export, so the
-                        for src_f in (self._segments_path(p), self._export_path(p)):
+                        for src_f in (self._segments_path(p), self._export_path(p),
+                                      self._overlaps_path(p)):   # ...and any overlap warning
                             if not src_f.exists():           # exported state carries over
                                 continue                     # (else the export-required guard
                             dst = new_dir / src_f.name       # would block every video switch)

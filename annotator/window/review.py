@@ -268,6 +268,11 @@ class ReviewMixin:
         else:                                        # frames: overwrite per-frame labels
             export_frames_csv(path, self.segments, self.nframes, self.fps)
             self.review_frames_canonical = True      # what we just wrote IS the canonical header
+        # A "Save anyway" here is the same override as the export gate's, so it leaves the
+        # same durable record next to the file just written (and clears it when clean).
+        self._write_overlap_sidecar(
+            path.with_name(f"{self.review_video_path.stem}_overlaps.txt"),
+            self.review_video_path.name, lines)
         self.review_csv_path = path                  # Save As makes the new file the current document
         self.review_dirty = False
         self._review_csv_stale = False               # our content IS the file now

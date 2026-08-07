@@ -5,7 +5,7 @@ import cv2
 
 from PySide6 import QtGui
 from PySide6.QtCore import Qt
-from ..core import LABEL_COLOR, expand_segments
+from ..core import LABEL_COLOR, detect_overlaps, expand_segments
 
 
 class PlaybackMixin:
@@ -110,9 +110,32 @@ class PlaybackMixin:
                 lab = l
         return lab
 
+    def _update_overlap_banner(self):
+        """Keep a standing warning on screen while the loaded labels still contain
+        cross-phase overlaps — so a known problem cannot look like a clean file after the
+        export dialog is dismissed. Independent of the phase-banner checkbox."""
+        # A multi-video CSV concatenates every video's runs into one frame space, so spans
+        # from different videos "intersect" — never report those as overlaps.
+        meaningless = self.review_mode and self.review_schema == "frames_multi"
+        n = 0 if (self.cap is None or not self.segments or meaningless) \
+            else len(detect_overlaps(self.segments))
+        if not n:
+            self.overlap_banner.hide()
+            return
+        self.overlap_banner.setText(
+            f"⚠  {n} cross-phase overlap{'s' if n != 1 else ''} in these labels — "
+            "fix with Edit spans… (the export resolves them arbitrarily)")
+        self.overlap_banner.setStyleSheet("background:rgba(178,59,59,225);color:white;font-weight:bold;"
+                                          "font-size:12px;padding:4px;border-radius:5px;")
+        top = 44 if (self.banner_chk.isChecked() and self.banner.isVisible()) else 8
+        self.overlap_banner.setGeometry(8, top, max(0, self.view.width() - 16), 30)
+        self.overlap_banner.show()
+        self.overlap_banner.raise_()
+
     def _update_banner(self):
         if self.cap is None or not self.banner_chk.isChecked():
             self.banner.hide()
+            self._update_overlap_banner()
             return
         lab = self._phase_at(self.cur)
         if lab:
@@ -127,3 +150,4 @@ class PlaybackMixin:
         self.banner.setGeometry(8, 8, max(0, self.view.width() - 16), 32)
         self.banner.show()
         self.banner.raise_()
+        self._update_overlap_banner()      # sits under the phase banner when both are up

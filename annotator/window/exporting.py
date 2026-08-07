@@ -68,6 +68,33 @@ class ExportMixin:
             QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
         return resp == QtWidgets.QMessageBox.StandardButton.Yes
 
+    # ---------- durable record of an "Export anyway" override ----------
+    def _overlaps_path(self, path: Path) -> Path:
+        return self._segments_path(path).with_name(f"{path.stem}_overlaps.txt")
+
+    def _write_overlap_sidecar(self, sidecar: Path, name: str, lines: list[str],
+                               *, clear_when_clean: bool = True) -> None:
+        """Record known overlaps beside the labels, or clear the record when there are none.
+
+        Overriding the overlap gate used to be a decision with no memory: the dialog
+        closed and nothing the user sees again said the file had known overlaps. This
+        sidecar keeps that decision visible in the folder listing until the write that
+        actually resolves it. `clear_when_clean=False` for a caller that does NOT rewrite
+        the file the record describes, so it can arm the warning but never disarm it."""
+        if not lines:
+            if clear_when_clean and sidecar.exists():
+                sidecar.unlink()       # resolved -> the warning must not outlive the problem
+            return
+        sidecar.parent.mkdir(parents=True, exist_ok=True)
+        sidecar.write_text(
+            f"{name}: written with {len(lines)} known cross-phase overlap(s)\n"
+            f"[{datetime.now():%Y-%m-%d %H:%M:%S}]  (the overlap warning was overridden)\n\n"
+            + "\n".join(lines)
+            + "\n\nThe per-frame CSV resolves each overlap by paint order (the later-starting\n"
+              "span wins), so those frames carry one label with no record of the conflict.\n"
+              "Fix the spans and export again — this file is deleted by a clean export.\n",
+            encoding="utf-8")
+
     # ---------- export ----------
     def _export_path(self, path: Path) -> Path:
         return self._segments_path(path).with_name(f"{path.stem}_frames.csv")
@@ -79,14 +106,21 @@ class ExportMixin:
         path = self.videos[self.loaded_idx] if 0 <= self.loaded_idx < len(self.videos) else None
         if path is None:
             return None
+        lines = self._overlap_lines(self.segments, self.fps)
         if not self._confirm_overlaps(self.segments, scope=path.name):
             self.status.showMessage("Export cancelled (phase overlaps).")
             return None
         out_path = Path(out_path) if out_path else self._export_path(path)
         export_frames_csv(out_path, self.segments, self.nframes, self.fps)
+        # remember an override; this call DOES rewrite <video>_frames.csv, so it may clear
+        self._write_overlap_sidecar(self._overlaps_path(path), path.name, lines)
         self.exported = True
-        self.status.showMessage(f"Exported per-frame CSV -> {out_path}")
-        self._log(f"export per-frame CSV -> {out_path.name}")
+        self.status.showMessage(f"Exported per-frame CSV -> {out_path}"
+                                + (f"  ⚠ {len(lines)} known overlap(s) recorded in "
+                                   f"{self._overlaps_path(path).name}" if lines else ""))
+        self._log(f"export per-frame CSV -> {out_path.name}"
+                  + (f"  [exported with {len(lines)} known overlap(s) -> "
+                     f"{self._overlaps_path(path).name}]" if lines else ""))
         return out_path
 
     def export_all(self):
@@ -108,6 +142,12 @@ class ExportMixin:
                 n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
                 fps = _safe_fps(cap.get(cv2.CAP_PROP_FPS))
                 cap.release()
+                # Same durable record per video, so a bulk override is not silent either.
+                # This export does not rewrite <video>_frames.csv, so it may only retract a
+                # warning when no such per-video export exists for the warning to describe.
+                self._write_overlap_sidecar(self._overlaps_path(p), p.name,
+                                            self._overlap_lines(segs, fps),
+                                            clear_when_clean=not self._export_path(p).exists())
                 arr = expand_segments(segs, n)
                 for f, lab in enumerate(arr):
                     w.writerow([p.name, f, round(f / fps, 3), lab])

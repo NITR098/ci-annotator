@@ -57,3 +57,6 @@ dist/
 build/
 docs/
 *.exe
+
+# ---- Working notes (deliberately untracked) ----
+BUGS.md

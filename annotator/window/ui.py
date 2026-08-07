@@ -77,6 +77,13 @@ class UiMixin:
         self.banner = QtWidgets.QLabel(self.view)
         self.banner.setAlignment(Qt.AlignCenter)
         self.banner.hide()
+        # standing warning: this video still has cross-phase overlaps. Unlike the export
+        # dialog (one modal, then forgotten) it stays up until the overlaps are resolved,
+        # and it is NOT tied to the phase-banner checkbox.
+        self.overlap_banner = QtWidgets.QLabel(self.view)
+        self.overlap_banner.setAlignment(Qt.AlignCenter)
+        self.overlap_banner.setWordWrap(True)
+        self.overlap_banner.hide()
         # playback controls: a 2x2 pad — Play row on top, single-frame steps below.
         # Frame steps use a triangle-against-bar glyph so they read differently
         # from the plain solid triangles on the continuous Play buttons.
