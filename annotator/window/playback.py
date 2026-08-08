@@ -86,16 +86,6 @@ class PlaybackMixin:
         if self.cap is not None:
             self.show_frame(self.cur)
         self._update_banner()
-        self._place_version_label()
-
-    def _place_version_label(self):
-        """Pin the version badge to the bottom-right corner of the video area."""
-        self.version_lbl.adjustSize()
-        w, h = self.version_lbl.width(), self.version_lbl.height()
-        self.version_lbl.move(max(0, self.view.width() - w - 8),
-                              max(0, self.view.height() - h - 8))
-        self.version_lbl.raise_()
-        self.version_lbl.show()
 
     # ---------- phase banner (QC) ----------
     def _toggle_banner(self, _on):

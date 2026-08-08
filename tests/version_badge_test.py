@@ -1,5 +1,6 @@
 """
-Headless tests for the on-canvas version badge and the restored 1.2.1 decode behaviour.
+Headless tests for the version indicator in the window's bottom-right corner, and
+for the restored 1.2.1 decode behaviour.
 Prints PASS/FAIL, exits non-zero on any failure.
 """
 import os, sys, tempfile
@@ -34,31 +35,32 @@ lbl = annotator.version_label()
 check("label carries version and build date",
       annotator.__version__ in lbl and annotator.BUILD_DATE in lbl, lbl)
 
-# ---- the badge on the canvas, in BOTH tabs ----
+# ---- shown bottom-right of the window, in BOTH tabs ----
 w = ci.MainWindow(video_dir=tmp)
 w.resize(1180, 800)
 w.show(); qapp.processEvents()
 for name, c in (("annotate", w.annotate_tab), ("review", w.review_tab)):
-    g, v = c.version_lbl.geometry(), c.view
-    check(f"{name} tab: badge shows the version", c.version_lbl.text() == lbl, c.version_lbl.text())
-    check(f"{name} tab: badge is visible on the canvas", c.version_lbl.isVisibleTo(v))
-    check(f"{name} tab: badge sits bottom-right",
-          g.right() > v.width() - 60 and g.bottom() > v.height() - 60,
-          f"badge={g.right()},{g.bottom()} view={v.width()}x{v.height()}")
+    check(f"{name} tab: shows the version", c.version_lbl.text() == lbl, c.version_lbl.text())
+    check(f"{name} tab: lives in the status bar", c.version_lbl.parent() is not None
+          and c.status.isAncestorOf(c.version_lbl))
+    check(f"{name} tab: visible", c.version_lbl.isVisibleTo(c))
+    g = c.version_lbl.mapTo(c, c.version_lbl.rect().bottomRight())
+    check(f"{name} tab: sits in the bottom-right corner",
+          g.x() > c.width() - 220 and g.y() > c.height() - 60,
+          f"pos={g.x()},{g.y()} canvas={c.width()}x{c.height()}")
 
-# it follows a resize
-w.resize(900, 640); qapp.processEvents()
+# a status message must not displace it (permanent widgets keep their place)
 a = w.annotate_tab
-a._place_version_label()
-g, v = a.version_lbl.geometry(), a.view
-check("badge stays bottom-right after a resize",
-      g.right() > v.width() - 60 and g.bottom() > v.height() - 60,
-      f"badge={g.right()},{g.bottom()} view={v.width()}x{v.height()}")
-check("badge does not cover the phase banner (which sits at the top)",
-      g.top() > 60, str(g.top()))
+a.status.showMessage("a long status message " * 4)
+qapp.processEvents()
+g2 = a.version_lbl.mapTo(a, a.version_lbl.rect().bottomRight())
+check("a status message does not push the version out of the corner",
+      g2.x() > a.width() - 220, f"pos={g2.x()} width={a.width()}")
+check("version is no longer overlaid on the video canvas",
+      not a.view.isAncestorOf(a.version_lbl))
 w.hide()
 
-# ---- decode behaviour is back to 1.2.1: a failed read simply reports and stops ----
+# ---- decode behaviour is back to 1.2.1: a failed read reports and stops ----
 check("no reopen-and-retry helper", not hasattr(PlaybackMixin, "_retry_decode"))
 check("no forward-walk helper", not hasattr(PlaybackMixin, "_decode_forward_to"))
 
