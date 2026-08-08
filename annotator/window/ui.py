@@ -5,6 +5,7 @@ from PySide6 import QtGui, QtWidgets
 from PySide6.QtCore import Qt
 from ..core import LABELS, LABEL_NAMES, expand_segments
 from ..paths import asset, LEFT_LOGO, RIGHT_LOGO
+from ..version import version_label
 from ..widgets import Timeline, TrackTimeline
 
 
@@ -84,6 +85,13 @@ class UiMixin:
         self.overlap_banner.setAlignment(Qt.AlignCenter)
         self.overlap_banner.setWordWrap(True)
         self.overlap_banner.hide()
+        # running version, bottom-right of the canvas: which build is in front of you
+        # should never be a guess (a screenshot alone should answer it)
+        self.version_lbl = QtWidgets.QLabel(version_label(), self.view)
+        self.version_lbl.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.version_lbl.setStyleSheet("background:rgba(16,36,43,170);color:#cfe0e6;"
+                                       "font-size:11px;padding:2px 6px;border-radius:4px;")
+        self.version_lbl.setToolTip("CI Phase Annotator version · build date")
         # playback controls: a 2x2 pad — Play row on top, single-frame steps below.
         # Frame steps use a triangle-against-bar glyph so they read differently
         # from the plain solid triangles on the continuous Play buttons.
@@ -275,6 +283,7 @@ class UiMixin:
         self.set_active_label(0)
         self._apply_mode()
         self._update_annot_ui()    # initial annotations-folder tooltip
+        self._place_version_label()
 
     OVERVIEW_VIEW_H = 46               # Overview bar height
     TRACKS_VIEW_H = 110                # Tracks page viewport (~4 rows); scrolls beyond that

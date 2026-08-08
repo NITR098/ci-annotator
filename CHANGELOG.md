@@ -4,7 +4,22 @@ All notable changes to the CI Phase Annotator. Versions are git tags on `main`.
 
 ---
 
-## [1.2.2] — 2026-08-07
+## [1.2.3] — 2026-08-08
+
+### Added
+
+- **The running version is shown on the video canvas** (bottom right), so which build
+  is in front of you is never in doubt.
+
+### Changed
+
+- **Reverted the decode-retry added in 1.2.2.** Frame decoding is back to the 1.2.1
+  behaviour: a read that fails reports the frame unavailable and leaves the playhead
+  where it was, with no reopen-and-retry and no forward walk.
+
+---
+
+## [1.2.2] — 2026-08-07  *(reverted in 1.2.3)*
 
 ### Fixed
 
@@ -152,6 +167,7 @@ First tagged release: the complete single-window annotation tool.
   from one mixin per concern.
 - PyInstaller build spec for standalone Windows, macOS, and Linux applications.
 
+[1.2.3]: https://github.com/NITR098/ci-annotator/releases/tag/v1.2.3
 [1.2.2]: https://github.com/NITR098/ci-annotator/releases/tag/v1.2.2
 [1.2.1]: https://github.com/NITR098/ci-annotator/releases/tag/v1.2.1
 [1.2]: https://github.com/NITR098/ci-annotator/releases/tag/v1.2
