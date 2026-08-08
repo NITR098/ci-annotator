@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import cv2
+from pathlib import Path
 
 from PySide6 import QtGui
 from PySide6.QtCore import Qt
@@ -12,12 +13,46 @@ class PlaybackMixin:
     """Frame display, playback, and the QC phase banner / lock. (Annotator mixin.)"""
 
     # ---------- frame display / playback ----------
+    def _capture_path(self):
+        """The video file the current capture was opened from, or None."""
+        if self.review_mode:
+            return self.review_video_path
+        if 0 <= self.loaded_idx < len(self.videos):
+            return self.videos[self.loaded_idx]
+        return None
+
+    def _retry_decode(self, i):
+        """Reopen the file once and try the frame again.
+
+        A single failed read is not proof the frame is bad. A cloud-synced file (iCloud,
+        OneDrive) can fail a read of a region it has not materialized yet and succeed
+        moments later, a network share can hiccup, and a capture that has served
+        thousands of seeks in a long session can go stale. Without this, one transient
+        failure permanently walls off the rest of the video: playback stops there and
+        every later frame is unreachable, so the tail can never be annotated."""
+        path = self._capture_path()
+        if path is None or not Path(path).exists():
+            return False, None
+        try:
+            self.cap.release()
+            self.cap = cv2.VideoCapture(str(path))
+            self.cap.set(cv2.CAP_PROP_POS_FRAMES, i)
+            ok, fr = self.cap.read()
+        except Exception:
+            return False, None
+        if ok:
+            self.status.showMessage(f"frame {i}: recovered after reopening {Path(path).name}")
+            self._log(f"decode retry: frame {i} recovered by reopening the video")
+        return ok, fr
+
     def show_frame(self, i) -> bool:
         if self.cap is None or self.nframes == 0:
             return False
         i = max(0, min(self.nframes - 1, int(i)))
         self.cap.set(cv2.CAP_PROP_POS_FRAMES, i)
         ok, fr = self.cap.read()
+        if not ok:
+            ok, fr = self._retry_decode(i)      # one read failure is not proof the frame is bad
         if not ok:
             # Don't move the position indicators onto a frame we couldn't decode
             # (end-of-stream / corrupt GOP) — that would mislabel any mark taken here.

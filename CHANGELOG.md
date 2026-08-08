@@ -4,6 +4,25 @@ All notable changes to the CI Phase Annotator. Versions are git tags on `main`.
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **A transient read failure no longer walls off the rest of a video.** One failed
+  decode used to stop playback for good: the frame was reported unavailable and every
+  later frame stayed unreachable, so the tail could never be annotated. A single
+  failure is not proof the frame is bad — a cloud-synced file (iCloud, OneDrive) can
+  fail a read of a region it has not materialized yet, a network share can hiccup, and
+  a capture that has served thousands of seeks can go stale. The video is now reopened
+  once and the frame retried before it is declared unavailable; a genuinely unreadable
+  frame still fails honestly and leaves the playhead where it was.
+
+> Tip: keep the video folder on local disk while annotating. A cloud-synced folder can
+> evict file contents between sessions, which is indistinguishable from a corrupt file
+> until the download catches up.
+
+---
+
 ## [1.2.1] — 2026-08-07
 
 ### Fixed
