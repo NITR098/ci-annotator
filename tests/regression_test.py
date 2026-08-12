@@ -21,6 +21,19 @@ from PySide6 import QtWidgets  # noqa: E402
 import app as ci  # noqa: E402
 import core  # noqa: E402
 
+# Answer every dialog instead of blocking offscreen (the 1.3.0 coverage gate asks
+# on exports of incompletely labeled videos — which these fixtures all are).
+_MB = QtWidgets.QMessageBox
+class FakeMB:
+    StandardButton = _MB.StandardButton
+    @staticmethod
+    def question(*a, **k): return _MB.StandardButton.Yes
+    @staticmethod
+    def information(*a, **k): return None
+    @staticmethod
+    def warning(*a, **k): return None
+ci.QtWidgets.QMessageBox = FakeMB
+
 RESULTS = []
 def check(name, cond, detail=""):
     RESULTS.append((name, bool(cond), detail))

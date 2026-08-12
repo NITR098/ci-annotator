@@ -147,6 +147,26 @@ def detect_overlaps(segments) -> list[tuple]:
     return out
 
 
+def find_gaps(segments, nframes: int) -> list[tuple]:
+    """Runs of frames carrying no label, as inclusive (start, end) pairs.
+
+    The complement of expand_segments over [0, nframes): every frame outside all
+    segments. Used by the coverage stat, the gap jump, and the export gate, so the
+    three can never disagree about what "unlabeled" means.
+    """
+    out: list[tuple] = []
+    start = None
+    for i, lab in enumerate(expand_segments(segments, nframes)):
+        if not lab and start is None:
+            start = i
+        elif lab and start is not None:
+            out.append((start, i - 1))
+            start = None
+    if start is not None:
+        out.append((start, int(nframes) - 1))
+    return out
+
+
 def merge_adjacent(segments) -> list[list]:
     """Collapse same-label segments that overlap or touch (no gap) into one span.
 

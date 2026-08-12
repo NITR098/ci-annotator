@@ -263,12 +263,22 @@ class StorageMixin:
         self.pending = None
         self._reset_note_field()     # drop the old video's note; show_frame(0) rebinds/clears the field
         self.segments = self._load_segments(path)
-        self.name_lbl.setText(f"{path.name}   ·   {self.nframes} frames   ·   {self.fps:.2f} fps")
+        # full precision: the real rates span 29.9700-30.001 per file, and two decimals
+        # hid exactly the variation behind the frame-index drift
+        timing_ok = self._probe_last_frame()
+        self.name_lbl.setText(f"{path.name}   ·   {self.nframes} frames   ·   {self.fps:.4f} fps"
+                              + ("" if timing_ok else "   ·   ⚠ last frame unreachable"))
         self.slider.setRange(0, max(0, self.nframes - 1))
         self.show_frame(0)
         self.refresh()
         self._load_log_view(path)
-        self._log(f"open video: {path.name}  ({self.nframes} frames, {self.fps:.2f} fps)")
+        self._log(f"open video: {path.name}  ({self.nframes} frames, {self.fps:.4f} fps)")
+        if not timing_ok:
+            self.status.showMessage(
+                f"⚠ {path.name}: the declared final frame ({self.nframes - 1}) cannot be displayed — "
+                "the container's timing is inconsistent (misdeclared rate or variable timestamps). "
+                "Frames near the end may be unreachable; consider repairing the file's timestamps.")
+            self._log(f"WARNING: last frame {self.nframes - 1} unreachable — container timing suspect")
         self.loaded_idx = idx
         self.exported = self._export_path(path).exists()   # already exported -> no need to re-export
         self._loaded = True

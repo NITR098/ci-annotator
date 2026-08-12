@@ -41,6 +41,18 @@ class PlaybackMixin:
     def seek(self, i):
         self.show_frame(i)
 
+    def _probe_last_frame(self) -> bool:
+        """One seek to the declared final frame, at open. On a file whose container
+        timing lies (misdeclared rate, VFR drift) this is the first visible breakage —
+        the index-to-time conversion overshoots the last real timestamp and the read
+        fails. Catching it here turns a silent mid-annotation surprise into a warning
+        on load. Costs one seek; the caller shows frame 0 afterwards regardless."""
+        if self.cap is None or self.nframes == 0:
+            return True
+        self.cap.set(cv2.CAP_PROP_POS_FRAMES, self.nframes - 1)
+        ok, _ = self.cap.read()
+        return bool(ok)
+
     def toggle_play(self):
         self._toggle_play(+1)          # forward (Play ▶ button; flips direction while reversing)
 
