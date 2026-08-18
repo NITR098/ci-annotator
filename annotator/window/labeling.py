@@ -1,7 +1,7 @@
 """Label selection, mark start/end, delete, and the note binding."""
 from __future__ import annotations
 
-from ..core import LABELS, LABEL_NAMES, merge_adjacent
+from ..core import LABELS, LABEL_NAMES, find_gaps, merge_adjacent
 
 
 class LabelingMixin:
@@ -51,6 +51,30 @@ class LabelingMixin:
         if self.show_frame(last_end + 1):
             self.status.showMessage(f"Resumed after the last annotated phase (frame {last_end + 1})"
                                     + (" — press S to start the next phase" if hint else ""))
+
+    # ---------- gap jump (to the next unlabeled frame) ----------
+    def jump_to_gap(self):
+        """G: jump to the first unlabeled frame at or after the playhead, wrapping to
+        the start. Pure navigation like jump_to_resume — works under the lock and in
+        review. Finds the tails the stepped playhead leaves behind (step 2/15/30 stops
+        short of the end, so the last span ends a few frames early and the shortfall
+        is invisible on the timeline)."""
+        if self.cap is None or self.nframes == 0:
+            return
+        self._stop_play()                       # land exactly; don't keep rolling past the target
+        gaps = find_gaps(self.segments, self.nframes)
+        if not gaps:
+            self.status.showMessage("No unlabeled frames — coverage is complete.")
+            return
+        nxt = next((g for g in gaps if g[1] >= self.cur), gaps[0])   # at/after playhead, else wrap
+        total = sum(e - s + 1 for s, e in gaps)
+        target = self.cur if nxt[0] <= self.cur <= nxt[1] else nxt[0]   # already in a gap -> stay put
+        if self.show_frame(target):
+            span = f"frame {nxt[0]}" if nxt[0] == nxt[1] else f"frames {nxt[0]}-{nxt[1]}"
+            self.status.showMessage(
+                f"Unlabeled: {span}  ({len(gaps)} gap{'s' if len(gaps) != 1 else ''}, "
+                f"{total} frame{'s' if total != 1 else ''} total)"
+                + (" — press S to label it" if self._can_edit() else ""))
 
     # ---------- Note field <-> phase-at-playhead binding ----------
     def _seg_at_playhead(self):

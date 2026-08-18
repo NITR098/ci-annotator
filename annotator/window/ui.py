@@ -341,6 +341,7 @@ class UiMixin:
         sc("S", self.mark_start)
         sc("E", self.mark_end)
         sc("R", self.jump_to_resume)
+        sc("G", self.jump_to_gap)
         sc(Qt.Key_Delete, self.delete_at_playhead)
         sc(Qt.Key_Backspace, self.delete_at_playhead)
         for i in range(min(9, len(LABELS))):   # only the first 9 labels get a 1..9 hotkey
@@ -372,8 +373,18 @@ class UiMixin:
             if lab:
                 counts[lab] = counts.get(lab, 0) + 1
         labeled = sum(counts.values())
-        pct = 100 * labeled / self.nframes if self.nframes else 0
-        lines = [f"labeled: {labeled}/{self.nframes}  ({pct:4.1f}%)", ""]
+        # Coverage must never round up: 30329/30330 used to print "100.0%" and 16
+        # incomplete videos looked finished. Print the exact shortfall instead, and
+        # say "complete" only when it IS complete.
+        missing = self.nframes - labeled
+        if not self.nframes:
+            head = f"labeled: {labeled}/0"
+        elif missing == 0:
+            head = f"labeled: {labeled}/{self.nframes}  (complete)"
+        else:
+            head = (f"labeled: {labeled}/{self.nframes}  "
+                    f"({missing} frame{'s' if missing != 1 else ''} unlabeled — G jumps there)")
+        lines = [head, ""]
         for n in LABEL_NAMES:
             c = counts[n]
             if c:

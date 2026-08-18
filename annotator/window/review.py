@@ -82,11 +82,14 @@ class ReviewMixin:
         self._update_review_ui()
         self._update_review_title()
         self.slider.setRange(0, max(0, self.nframes - 1))
+        timing_ok = self._probe_last_frame()    # same timing sanity check as the annotate tab
         self.show_frame(0)
         self.refresh()
         self.status.showMessage(f"Review (read-only): {video_path.name} + {csv_path.name}"
                                 + ("" if self.review_schema in ("segments", "frames")
-                                   else "  — labels can't be saved back (multi-video/unknown schema)"))
+                                   else "  — labels can't be saved back (multi-video/unknown schema)")
+                                + ("" if timing_ok else
+                                   f"  ·  ⚠ last frame {self.nframes - 1} unreachable (container timing suspect)"))
 
     # ---------- editable review (unlock + save the reviewed CSV) ----------
     def _can_edit(self) -> bool:
@@ -189,7 +192,7 @@ class ReviewMixin:
             return
         tag = "REVIEW · editing" if self.review_editable else "REVIEW"
         self.name_lbl.setText(f"[{tag}]  {self.review_video_path.name}   ·   {self.nframes} frames   ·   "
-                              f"{self.fps:.2f} fps   ·   {self.review_csv_path.name}")
+                              f"{self.fps:.4f} fps   ·   {self.review_csv_path.name}")
 
     def _confirm_leave_review(self) -> bool:
         """True if it is OK to leave review now (no unsaved edits, or the user agrees to discard)."""

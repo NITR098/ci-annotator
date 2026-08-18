@@ -8,7 +8,7 @@ from pathlib import Path
 
 from PySide6 import QtWidgets
 from ..core import (append_log, expand_segments, export_frames_csv,
-                    detect_overlaps, _safe_fps)
+                    detect_overlaps, find_gaps, _safe_fps)
 
 
 class ExportMixin:
@@ -68,6 +68,58 @@ class ExportMixin:
             QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
         return resp == QtWidgets.QMessageBox.StandardButton.Yes
 
+    def _confirm_gaps_all(self) -> bool:
+        """Coverage report across every video for the all-videos export."""
+        report, total = [], 0
+        for p in self.videos:
+            cap = cv2.VideoCapture(str(p))
+            n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+            cap.release()
+            gaps = find_gaps(self._load_segments(p), n)
+            if gaps:
+                miss = sum(e - s + 1 for s, e in gaps)
+                total += miss
+                report.append(f"{p.name}: {miss} unlabeled frame(s) in {len(gaps)} gap(s)")
+        if total == 0:
+            self._log_export("coverage check (all videos): every frame labeled")
+            return True
+        self._log_export(f"coverage check (all videos): {total} unlabeled frame(s):")
+        for ln in report:
+            self._log_export(ln)
+        resp = QtWidgets.QMessageBox.question(
+            self, "Unlabeled frames",
+            f"{total} unlabeled frame(s) across videos:\n\n" + "\n".join(report)
+            + "\n\nThese frames export with an empty label. Export anyway?",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
+        return resp == QtWidgets.QMessageBox.StandardButton.Yes
+
+    # ---------- coverage check (before export) ----------
+    def _gap_lines(self, segments, nframes) -> list[str]:
+        gaps = find_gaps(segments, nframes)
+        return [(f"  frame {s}" if s == e else f"  frames {s}-{e}") + f"  ({e - s + 1})"
+                for s, e in gaps]
+
+    def _confirm_gaps(self, segments, nframes, scope="") -> bool:
+        """Log unlabeled frames for the current video; if any exist, ask Export/Cancel.
+        Same shape as the overlap gate: an incomplete video must not export silently —
+        the old rounded percentage let 16 videos ship looking 100% labeled."""
+        gaps = find_gaps(segments, nframes)
+        if not gaps:
+            self._log("coverage check: every frame labeled")
+            return True
+        lines = self._gap_lines(segments, nframes)
+        total = sum(e - s + 1 for s, e in gaps)
+        self._log(f"coverage check: {total} unlabeled frame(s) in {len(lines)} gap(s):")
+        for ln in lines:
+            self._log(ln)
+        shown = lines[:12] + ([f"  … and {len(lines) - 12} more gap(s)"] if len(lines) > 12 else [])
+        resp = QtWidgets.QMessageBox.question(
+            self, "Unlabeled frames",
+            f"{total} unlabeled frame(s) in {scope}:\n\n" + "\n".join(shown)
+            + "\n\nThese frames export with an empty label. Export anyway?",
+            QtWidgets.QMessageBox.StandardButton.Yes | QtWidgets.QMessageBox.StandardButton.Cancel)
+        return resp == QtWidgets.QMessageBox.StandardButton.Yes
+
     # ---------- durable record of an "Export anyway" override ----------
     def _overlaps_path(self, path: Path) -> Path:
         return self._segments_path(path).with_name(f"{path.stem}_overlaps.txt")
@@ -110,6 +162,9 @@ class ExportMixin:
         if not self._confirm_overlaps(self.segments, scope=path.name):
             self.status.showMessage("Export cancelled (phase overlaps).")
             return None
+        if not self._confirm_gaps(self.segments, self.nframes, scope=path.name):
+            self.status.showMessage("Export cancelled (unlabeled frames — G jumps to the next gap).")
+            return None
         out_path = Path(out_path) if out_path else self._export_path(path)
         export_frames_csv(out_path, self.segments, self.nframes, self.fps)
         # remember an override; this call DOES rewrite <video>_frames.csv, so it may clear
@@ -129,6 +184,9 @@ class ExportMixin:
         self._save_segments()
         if not self._confirm_overlaps_all():
             self.status.showMessage("Export cancelled (phase overlaps).")
+            return
+        if not self._confirm_gaps_all():
+            self.status.showMessage("Export cancelled (unlabeled frames).")
             return
         # with a redirected annotations folder the combined export belongs there too,
         # so the original video tree stays untouched

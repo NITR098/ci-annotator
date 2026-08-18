@@ -118,9 +118,9 @@ fo = new_folder(["OV_L_001.mp4"], nframes=100)
 wino = ci.Annotator(video_dir=fo)
 exp_path = fo / core.ANNOT_DIRNAME / "OV_L_001_frames.csv"
 
-# no overlap -> exports, no dialog
+# no overlap -> exports, no dialog (full coverage, so the 1.3.0 gap gate stays silent too)
 _QCALLS["question"] = 0
-wino.segments = [[0, 10, "insertion", ""], [11, 20, "packing", ""]]
+wino.segments = [[0, 49, "insertion", ""], [50, 99, "packing", ""]]
 r = wino.export_current()
 check("no-overlap export writes file without a dialog", r is not None and exp_path.exists() and _QCALLS["question"] == 0,
       f"dialog_calls={_QCALLS['question']}")
@@ -133,8 +133,9 @@ r = wino.export_current()
 check("overlap + Cancel aborts export", r is None and not exp_path.exists() and _QCALLS["question"] == 1,
       f"ret={r} exists={exp_path.exists()} calls={_QCALLS['question']}")
 
-# overlap + Yes -> exports
+# overlap + Yes -> exports (again fully covered: exactly ONE dialog, the overlap one)
 _QCALLS["question"] = 0; _RESP[0] = FakeMB.StandardButton.Yes
+wino.segments = [[0, 60, "insertion", ""], [55, 99, "packing", ""]]
 r = wino.export_current()
 check("overlap + Yes exports anyway", r is not None and exp_path.exists() and _QCALLS["question"] == 1,
       f"ret={r} calls={_QCALLS['question']}")

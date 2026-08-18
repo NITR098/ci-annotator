@@ -4,6 +4,36 @@ All notable changes to the CI Phase Annotator. Versions are git tags on `main`.
 
 ---
 
+## [1.3.0] — 2026-08-12
+
+Frame-coverage integrity. Prompted by an audit that found 364 unlabeled frames across
+17 of 24 annotated videos — 16 of which the stats panel reported as "100.0%" labeled.
+
+### Added
+
+- **Jump to the next unlabeled frame (G).** Seeks to the first gap at or after the
+  playhead, wrapping to the start; reports the gap's range and how many remain. The
+  stepped playhead (step 2/15/30) tends to stop a few frames short of the video's end,
+  and this makes those leftover tails a keypress to find instead of a hunt.
+- **Export gate on unlabeled frames.** Exporting a video with gaps now lists them and
+  asks Export anyway / Cancel — the same treatment overlaps already get. Export (all)
+  reports per-video totals. An incomplete video can no longer export silently.
+- **Timing check at video open.** One probe seek to the declared final frame; if it
+  cannot be displayed, the title bar, status bar, and action log say so. A file whose
+  container timing is wrong (misdeclared rate, variable timestamps) announces itself
+  before annotation starts instead of failing quietly near the end.
+
+### Changed
+
+- **The coverage stat can no longer round up to 100%.** `labeled: 30329/30330` used to
+  display "(100.0%)"; it now displays the exact shortfall ("1 frame unlabeled — G jumps
+  there") and says "complete" only when every frame carries a label.
+- **fps is shown at full precision** (29.9721, not 29.97). The dataset's declared rates
+  span 29.9700–30.001 per file, and two decimals hid exactly the variation that caused
+  the frame-index drift documented in `ci-video-processing/video_analysis.ipynb` §2.5.
+
+---
+
 ## [1.2.3] — 2026-08-08
 
 ### Added
