@@ -133,6 +133,14 @@ check("complete video: no gap dialog at all",
       not any("Unlabeled" in t for t, _ in ASKED), str([t for t, _ in ASKED]))
 check("complete video exports", out is not None)
 
+# ---------- the frame counter: index / LAST index ----------
+w.seek(299)                                # 300-frame video: final frame is index 299
+check("on the final frame the counter's two numbers agree",
+      w.frame_lbl.text().startswith("299 / 299"), w.frame_lbl.text())
+w.seek(0)
+check("counter denominator is the last index, not the count",
+      "/ 299" in w.frame_lbl.text() and "/ 300" not in w.frame_lbl.text(), w.frame_lbl.text())
+
 # ---------- fps precision ----------
 check("fps shown at 4 decimals in the title", "10.0000 fps" in w.name_lbl.text(),
       w.name_lbl.text())

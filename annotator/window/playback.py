@@ -31,7 +31,12 @@ class PlaybackMixin:
         self.view.setPixmap(pix)
         self.cur = i
         t = i / self.fps if self.fps else 0
-        self.frame_lbl.setText(f"{i} / {self.nframes}   ({t:5.1f}s)")   # index / total (matches stats)
+        # index / LAST index: both numbers agree on the final frame of a complete video
+        # (27464/27464), and a genuinely unreachable tail shows as a visible shortfall
+        # (30328/30329). "index / total" made every healthy video look one frame short.
+        # The count itself lives in the title ("27465 frames"); indices stay 0-based to
+        # match the CSVs and Edit spans.
+        self.frame_lbl.setText(f"{i} / {self.nframes - 1}   ({t:5.1f}s)")
         self.slider.blockSignals(True); self.slider.setValue(i); self.slider.blockSignals(False)
         self._set_tl_state()
         self._update_banner()
