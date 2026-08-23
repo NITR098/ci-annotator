@@ -4,6 +4,19 @@ All notable changes to the CI Phase Annotator. Versions are git tags on `main`.
 
 ---
 
+## [1.3.1] — 2026-08-12
+
+### Changed
+
+- **The frame counter shows `index / last index`** (`27464 / 27464`), not
+  `index / count` (`27464 / 27465`). The old form put a 0-based index next to a
+  1-based total, so every complete video looked one frame short — and a video that
+  was genuinely one frame short looked the same. Now the two numbers agree on the
+  final frame of a healthy video, and a real shortfall is visible. Indices stay
+  0-based to match the CSVs and *Edit spans…*; the frame count stays in the title.
+
+---
+
 ## [1.3.0] — 2026-08-12
 
 Frame-coverage integrity. Prompted by an audit that found 364 unlabeled frames across
