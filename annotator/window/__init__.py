@@ -72,6 +72,7 @@ class Annotator(UiMixin, StorageMixin, PlaybackMixin, EditingMixin,
         self._annot_before_review = None  # session annotator initials to restore after review
         self._play_dir = 1           # playback direction: +1 forward, -1 reverse
         self._note_seg = None        # segment the Note field is bound to (edits it); None = staging next mark
+        self._undo = None            # one-level snapshot: (segments, pending, description)
         self._build_ui()
         self._shortcuts()
         self.timer = QtCore.QTimer(self)

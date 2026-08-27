@@ -4,6 +4,57 @@ All notable changes to the CI Phase Annotator. Versions are git tags on `main`.
 
 ---
 
+## [1.4.0] — 2026-08-27
+
+Splitting a phase from the timeline, without *Edit spans…*. Prompted by long spans
+(a real Mastoidectomy runs 8360–25104, ~16,700 frames) where the annotator realises
+mid-review that the tail belongs to a different phase, or that a short interruption
+sits inside it — and today has to leave the video to retype frame numbers.
+
+### Added
+
+- **Split at the playhead (`X`, `Shift+X`, or the right-click menu).** `X` gives the
+  tail to another phase, `Shift+X` the head; both pick from the same colour-chipped
+  phase list, preselected on the active label, so the whole gesture is `X`, `Return`.
+  The right-click menu on either timeline gains the same entries under a header naming
+  the span and its size.
+
+  The cut lands on the **playhead**, not the click: a 30,000-frame video maps ~21
+  frames to one timeline pixel, and this boundary *is* the annotation product.
+
+  There is deliberately **no bare split**. `merge_adjacent` folds same-phase spans
+  that touch, so cutting one span into two same-label halves is an exact no-op — the
+  cut and the new phase are one atomic commit, and a same-phase split is refused with
+  an explanation rather than silently doing nothing.
+
+- **Carve a phase out of the middle (`S` … `X`).** With a Mark start open inside the
+  span, `X` retags the marked range and leaves the host phase on both sides. `S` … `E`
+  appends an *overlapping* span here, which trips the overlap banner and leaves the
+  export to resolve it by paint order; the carve leaves no overlap and identical frame
+  coverage.
+
+- **One-level undo (`Ctrl+Z`)** covering split, relabel, drag-edit, Mark end, Delete
+  and Edit spans — including any open Mark start. This is not a convenience: a split
+  whose new piece touches a same-label neighbour *merges into it*, so "just relabel it
+  back" does not undo the split, it swallows the neighbour whole
+  (`[0-1000 A][1001-1100 B]` → split at 800 → relabel back → `[0-1100 A]`, B gone),
+  and every edit autosaves straight to the CSV.
+
+### Fixed
+
+- **Edits made in the Review tab are logged again.** `_log` keys on the folder video
+  list, which a Review canvas never populates, so relabel / Edit spans / split there
+  wrote no record at all. The log now falls back to the reviewed video's own name.
+- **A legacy phase can be restored.** A span whose label came from an old CSV and is
+  no longer in the taxonomy could be relabeled away but never back, because the target
+  had to be in `LABEL_NAMES`; any label already present in the file is now a valid
+  target (matching what *Edit spans…* has always allowed).
+- **The relabel menu no longer opens over a running video.** It never stopped playback,
+  so the playhead kept moving behind the modal — harmless for a whole-span relabel,
+  but a wrong-frame cut for anything anchored on the playhead.
+
+---
+
 ## [1.3.1] — 2026-08-12
 
 ### Changed
