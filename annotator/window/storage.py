@@ -11,6 +11,7 @@ from pathlib import Path
 from PySide6 import QtWidgets
 from ..core import (ANNOT_DIRNAME, LOG_DIRNAME, append_log, load_segments,
                     save_segments, list_videos, _safe_fps)
+from ..taxonomy import TAXONOMY_FILENAME, Taxonomy
 
 
 class StorageMixin:
@@ -51,6 +52,8 @@ class StorageMixin:
         self.annot_dir.mkdir(exist_ok=True) if self.videos else None
         self.log_dir = self.video_dir / LOG_DIRNAME
         self.log_dir.mkdir(exist_ok=True) if self.videos else None
+        # the folder's own label set, if it has one (else the built-in phases)
+        self._apply_taxonomy(Taxonomy.load(self.annot_dir / TAXONOMY_FILENAME))
         self._update_annot_ui()
         self.video_box.blockSignals(True)
         self.video_box.clear()
@@ -143,6 +146,10 @@ class StorageMixin:
                             shutil.copy2(src_f, tmp)         # atomic: an interrupted copy can
                             os.replace(tmp, dst)             # never leave a torn CSV behind
                         copied += 1
+                    # the pass's label set travels with its CSVs (never over a target's own)
+                    tsrc, tdst = self.annot_dir / TAXONOMY_FILENAME, new_dir / TAXONOMY_FILENAME
+                    if tsrc.exists() and not tdst.exists():
+                        shutil.copy2(tsrc, tdst)
                 except OSError as exc:
                     for part in new_dir.glob("*.part"):      # best-effort temp cleanup
                         try:
@@ -179,6 +186,9 @@ class StorageMixin:
         # keep the ORIGINAL tree untouched when redirected: logs move with the folder
         self.log_dir = (self.annot_dir / LOG_DIRNAME) if self._annot_custom \
             else (self.video_dir / LOG_DIRNAME)
+        # switching folders switches label sets: this is how one video folder can carry a
+        # 13-label pass in annotations/ and a 3-phase pass in another folder side by side
+        self._apply_taxonomy(Taxonomy.load(self.annot_dir / TAXONOMY_FILENAME))
         self._update_annot_ui()
         # reload the loaded video's state from the new folder; an open Mark start (just a
         # frame number) and a STAGED note survive — only a note bound to the old segment
@@ -242,6 +252,8 @@ class StorageMixin:
             self._set_editing_enabled(True)
             self._apply_timeline_editable()   # respects the lock checkbox
             self._update_review_ui()          # hide the review-editing bar
+            # back to the folder's own label set (review may have shown the CSV's)
+            self._apply_taxonomy(Taxonomy.load(self.annot_dir / TAXONOMY_FILENAME))
         # Require an export before switching away from a video with unexported labels.
         if self._loaded and idx != self.loaded_idx and self.segments and not self.exported:
             self.video_box.blockSignals(True)

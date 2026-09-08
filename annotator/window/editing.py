@@ -1,15 +1,16 @@
-"""Timeline segment editing: drag commit, relabel/retag menus, undo, Edit spans."""
+"""Timeline segment editing: drag commit, relabel/retag menus, undo, Edit spans,
+Merge labels, and the Labels… taxonomy editor."""
 from __future__ import annotations
 
 from PySide6 import QtGui, QtWidgets
-from ..core import (LABELS, LABEL_COLOR, LABEL_NAMES, can_retag, detect_overlaps,
-                    merge_adjacent, retag_range)
-from ..widgets import SegmentEditor
+from ..core import can_retag, detect_overlaps, merge_adjacent, retag_range
+from ..taxonomy import FALLBACK_COLOR, TAXONOMY_FILENAME
+from ..widgets import LabelEditor, MergeDialog, SegmentEditor
 
 
 class EditingMixin:
-    """Timeline segment editing: drag commit, relabel/retag menus, undo, Edit spans.
-    (Annotator mixin.)"""
+    """Timeline segment editing: drag commit, relabel/retag menus, undo, Edit spans,
+    Merge labels, and the Labels… taxonomy editor. (Annotator mixin.)"""
 
     # ---------- one-level undo ----------
     def _snapshot(self, desc, rows=None):
@@ -46,12 +47,13 @@ class EditingMixin:
 
     # ---------- shared phase-chip menu ----------
     def _chip_labels(self, current):
-        """The taxonomy, plus the span's own phase when it came from an old CSV and is no
-        longer part of it -- otherwise a legacy span could be relabeled away but never
-        restored (SegmentEditor already keeps such a label in its dropdown)."""
-        if current in LABEL_COLOR:
-            return list(LABELS)
-        return [(current, "#888888")] + list(LABELS)
+        """The taxonomy, plus the span's own phase when it is outside it (an old CSV, or a
+        pass mid-way through folding one label set into another) -- otherwise such a span
+        could be relabeled away but never restored (SegmentEditor keeps it in its dropdown
+        for the same reason)."""
+        if current in self.tax:
+            return list(self.tax.labels)
+        return [(current, FALLBACK_COLOR)] + list(self.tax.labels)
 
     def _add_label_chips(self, menu, current, make_data, disable_current=False):
         """Add the colour-chipped phase list to `menu`. `make_data(name)` builds each
@@ -143,9 +145,9 @@ class EditingMixin:
     def _apply_relabel(self, idx, new_label):
         seg = self.segments[idx]
         old = seg[2]
-        # a legacy label already in this file is a legal target, so a span relabeled away
-        # from one can be put back (can_retag allows the same set)
-        if new_label == old or new_label not in (set(LABEL_NAMES) | {str(x[2]) for x in self.segments}):
+        # a label already in this file is a legal target even outside the taxonomy, so a
+        # span relabeled away from one can be put back (can_retag allows the same set)
+        if new_label == old or new_label not in (set(self.tax.names) | {str(x[2]) for x in self.segments}):
             return
         s, e = int(seg[0]), int(seg[1])
         self._snapshot(f"relabel {old} {s}-{e} -> {new_label}")
@@ -179,8 +181,9 @@ class EditingMixin:
         title.setEnabled(False)
         menu.addSeparator()
         self._add_label_chips(menu, old, lambda name: name, disable_current=True)
+        active = self.tax.names[self.active_idx] if 0 <= self.active_idx < len(self.tax) else None
         for act in menu.actions():       # preselect the active phase, so the gesture is X, Return
-            if act.isEnabled() and act.data() == LABEL_NAMES[self.active_idx]:
+            if act.isEnabled() and act.data() == active:
                 menu.setActiveAction(act)
                 break
         chosen = menu.exec(QtGui.QCursor.pos())
@@ -199,7 +202,7 @@ class EditingMixin:
         only way a split survives merge_adjacent."""
         if not self._can_edit():
             return
-        reason = can_retag(self.segments, idx, a, b, new_label)
+        reason = can_retag(self.segments, idx, a, b, new_label, self.tax.names)
         if reason:
             self.status.showMessage(f"Cannot split here — {reason}.")
             return
@@ -208,7 +211,7 @@ class EditingMixin:
         a, b = int(a), int(b)
         ov_before = len(detect_overlaps(self.segments))
         self._snapshot(f"retag {a}-{b} in {old} -> {new_label}")
-        self.segments = retag_range(self.segments, idx, a, b, new_label)
+        self.segments = retag_range(self.segments, idx, a, b, new_label, self.tax.names)
         self.exported = False
         if consume_pending:
             self.pending = None          # the Mark start was spent on this carve
@@ -242,7 +245,7 @@ class EditingMixin:
             return
         self._stop_play()                # don't leave the video playing unseen behind the modal
         dlg = SegmentEditor(self.segments, self.nframes, self.fps,
-                            parent=self, default_start=self.cur)
+                            parent=self, default_start=self.cur, label_names=self.tax.names)
         accepted = dlg.exec() == QtWidgets.QDialog.Accepted
         new_segs = dlg.result_segments() if accepted else None   # read before disposing
         dlg.deleteLater()                # don't leak the dialog (parented to the window)
@@ -261,6 +264,107 @@ class EditingMixin:
                                 + (f", {n_ov} cross-phase overlap(s) remain" if n_ov else ", no overlaps"))
         self._log(f"edit spans (table) -> {len(self.segments)} span(s)"
                   + (f", {n_ov} cross-phase overlap(s) remain" if n_ov else ", no overlaps"))
+
+    # ---------- Merge labels… (per-video bulk relabel) ----------
+    def _present_labels(self) -> dict:
+        """{label: frames} for every phase in the loaded video, taxonomy order first."""
+        counts = {}
+        for s, e, lab, *_ in self.segments:
+            counts[lab] = counts.get(lab, 0) + (int(e) - int(s) + 1)
+        order = [n for n in self.tax.names if n in counts] + [n for n in counts if n not in self.tax]
+        return {n: counts[n] for n in order}
+
+    def _merge_labels(self):
+        """Open the mapping table for this video, then apply it. Deliberate editor (like
+        Edit spans…): allowed under the lock; read-only review blocks it."""
+        if not self._can_edit() or self.cap is None or not self.segments:
+            self.status.showMessage("Merge labels: nothing labeled in this video yet.")
+            return
+        self._stop_play()                # don't leave the video playing unseen behind the modal
+        dlg = MergeDialog(self._present_labels(), self.tax.names, self._last_merge, parent=self)
+        accepted = dlg.exec() == QtWidgets.QDialog.Accepted
+        mapping = dlg.mapping() if accepted else {}   # read before disposing
+        dlg.deleteLater()
+        if accepted:
+            self._apply_merge(mapping)
+
+    def _apply_merge(self, mapping):
+        """Relabel every span whose phase is a key of `mapping` to its value, then fold
+        touching same-phase spans. One commit, one undo. The mapping is remembered so the
+        next video's dialog opens pre-filled -- the way a whole folder is moved from one
+        label set to another, one deliberate Apply per video."""
+        mapping = {k: v for k, v in dict(mapping).items() if v and v != k}
+        if not self._can_edit():
+            return
+        hit = [s for s in self.segments if s[2] in mapping]
+        if not mapping or not hit:
+            self.status.showMessage("Merge labels: no changes.")
+            return
+        self._last_merge.update(mapping)
+        desc = ", ".join(f"{k} -> {v}" for k, v in mapping.items())
+        ov_before = len(detect_overlaps(self.segments))
+        self._snapshot(f"merge labels ({desc})")
+        for s in hit:
+            s[2] = mapping[s[2]]
+        pre = len(self.segments)
+        self.segments = merge_adjacent(self.segments)
+        folded = pre - len(self.segments)
+        self.exported = False
+        self._note_timer.stop()          # merge_adjacent replaced every row: the bound note is dead
+        self._note_seg = None
+        self._save_segments()
+        self.refresh()
+        new_ov = len(detect_overlaps(self.segments)) - ov_before
+        self.status.showMessage(
+            f"Merged labels: {desc} — {len(hit)} span(s) relabeled"
+            + (f", {folded} folded into neighbours" if folded else "")
+            + (f"  — {new_ov} new cross-phase overlap(s)" if new_ov > 0 else ""))
+        self._log(f"merge labels -> {desc}  [{len(hit)} span(s)"
+                  + (f", {folded} folded" if folded else "") + "]"
+                  + (f"  [{new_ov} new cross-phase overlap(s)]" if new_ov > 0 else ""))
+
+    # ---------- Labels… (the folder's taxonomy) ----------
+    def _label_usage(self) -> dict:
+        """{label: (videos, frames)} across every CSV in this annotations folder, with the
+        loaded video read from memory (it may be ahead of its file)."""
+        usage = {}
+        for i, p in enumerate(self.videos):
+            segs = self.segments if i == self.loaded_idx else self._load_segments(p)
+            per = {}
+            for s, e, lab, *_ in segs:
+                per[lab] = per.get(lab, 0) + (int(e) - int(s) + 1)
+            for lab, n in per.items():
+                v, f = usage.get(lab, (0, 0))
+                usage[lab] = (v + 1, f + n)
+        return usage
+
+    def _edit_labels(self):
+        """Open the taxonomy editor for this annotations folder; Save writes
+        <annot_dir>/taxonomy.json and rebuilds the buttons. Not in review: there is no
+        folder to save into (review shows the CSV under whatever taxonomy sits beside it)."""
+        if self.review_mode or not self.videos:
+            return
+        self._stop_play()
+        dlg = LabelEditor(self.tax, self._label_usage(), parent=self)
+        accepted = dlg.exec() == QtWidgets.QDialog.Accepted
+        new_tax = dlg.result_taxonomy() if accepted else None   # read before disposing
+        dlg.deleteLater()
+        if not accepted or new_tax == self.tax:
+            return
+        self._set_taxonomy(new_tax)
+
+    def _set_taxonomy(self, tax):
+        """Adopt `tax` for this folder: save it beside the CSVs, rebuild the buttons,
+        refresh the stats (labels now outside the taxonomy stay listed, marked)."""
+        old = self.tax.names
+        tax.save(self.annot_dir / TAXONOMY_FILENAME)
+        self._apply_taxonomy(tax)
+        self.refresh()
+        gone = [n for n in old if n not in tax]
+        self.status.showMessage(f"Labels: {', '.join(tax.names)}"
+                                + (f"   (removed: {', '.join(gone)} — their spans are kept)" if gone else ""))
+        self._log(f"taxonomy -> {len(tax)} label(s): {', '.join(tax.names)}"
+                  + (f"  [removed: {', '.join(gone)}]" if gone else ""))
 
     def _on_segment_edited(self, label, old_s, old_e, new_s, new_e):
         # the widget edited the segment IN PLACE during the drag, so snapshotting the

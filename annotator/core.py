@@ -200,7 +200,7 @@ def merge_adjacent(segments) -> list[list]:
     return out
 
 
-def can_retag(segments, idx, a, b, new_label=None) -> str:
+def can_retag(segments, idx, a, b, new_label=None, allowed=None) -> str:
     """"" when retagging frames [a, b] inside segments[idx] to new_label is a legal edit,
     else a short human-readable reason why it is not.
 
@@ -208,6 +208,9 @@ def can_retag(segments, idx, a, b, new_label=None) -> str:
     the action before it knows which phase the user will pick. Both the menu's enabled
     state and the commit guard go through here, so the two can never disagree -- the same
     trick find_gaps plays for the coverage stat, the G jump, and the export gate.
+
+    `allowed` is the taxonomy in force (defaults to the built-in LABEL_NAMES); labels
+    already present in `segments` are always legal targets on top of it.
     """
     if not (0 <= idx < len(segments)):
         return "that phase span no longer exists"
@@ -228,12 +231,13 @@ def can_retag(segments, idx, a, b, new_label=None) -> str:
     # A span loaded from an old CSV can carry a label outside the current taxonomy. Allow
     # any label already present in this file, so retagging a piece BACK to its original
     # phase stays possible (LABEL_NAMES alone would strand a legacy span after one split).
-    if new_label not in (set(LABEL_NAMES) | {str(x[2]) for x in segments}):
+    base = set(LABEL_NAMES) if allowed is None else set(allowed)
+    if new_label not in (base | {str(x[2]) for x in segments}):
         return f"unknown phase '{new_label}'"
     return ""
 
 
-def retag_range(segments, idx, a, b, new_label):
+def retag_range(segments, idx, a, b, new_label, allowed=None):
     """Give frames [a, b] inside segments[idx] to new_label, leaving the untouched
     remainder(s) on the original phase. Returns a new merged list, or None when the edit
     is illegal (see can_retag).
@@ -252,7 +256,7 @@ def retag_range(segments, idx, a, b, new_label):
     copy would follow the new label into whatever span it later merges with, describing
     frames it never covered).
     """
-    if can_retag(segments, idx, a, b, new_label):
+    if can_retag(segments, idx, a, b, new_label, allowed):
         return None
     seg = segments[idx]
     s, e, old = int(seg[0]), int(seg[1]), seg[2]

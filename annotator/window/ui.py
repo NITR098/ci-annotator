@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from PySide6 import QtGui, QtWidgets
 from PySide6.QtCore import Qt
-from ..core import LABELS, LABEL_NAMES, expand_segments
+from ..core import expand_segments
 from ..paths import asset, LEFT_LOGO, RIGHT_LOGO
+from ..taxonomy import text_color_for
 from ..version import version_label
 from ..widgets import Timeline, TrackTimeline
 
@@ -31,6 +32,12 @@ class UiMixin:
         # annotation pass can be corrected or redone without touching the originals)
         self.annot_btn = QtWidgets.QPushButton("Annotations…")
         self.annot_btn.clicked.connect(self._choose_annot_dir)
+        # the label set for THIS annotations folder (name + colour), saved beside its CSVs
+        self.labels_btn = QtWidgets.QPushButton("Labels…")
+        self.labels_btn.setToolTip("Define the phases for this annotations folder — add, remove, "
+                                   "reorder, recolour. Saved to <annotations folder>/taxonomy.json; "
+                                   "a folder without one uses the built-in phases.")
+        self.labels_btn.clicked.connect(self._edit_labels)
         self.video_box = QtWidgets.QComboBox()
         self.video_box.setMinimumWidth(420)
         self.video_box.currentIndexChanged.connect(self.open_video)
@@ -43,6 +50,7 @@ class UiMixin:
         self._videos_lbl = QtWidgets.QLabel("videos:")
         top.addWidget(self.folder_btn)
         top.addWidget(self.annot_btn)
+        top.addWidget(self.labels_btn)
         top.addWidget(self._videos_lbl)
         top.addWidget(self.video_box, 1)
         top.addWidget(self.prev_vid)
@@ -139,20 +147,13 @@ class UiMixin:
         right = QtWidgets.QVBoxLayout()
         right.setSpacing(5)
         right.addWidget(QtWidgets.QLabel("labeling"))
-        grid = QtWidgets.QGridLayout()
-        grid.setContentsMargins(0, 0, 0, 0); grid.setHorizontalSpacing(6); grid.setVerticalSpacing(5)
+        self.label_grid = QtWidgets.QGridLayout()
+        self.label_grid.setContentsMargins(0, 0, 0, 0)
+        self.label_grid.setHorizontalSpacing(6); self.label_grid.setVerticalSpacing(5)
         self.label_btns = []
         self.btn_group = QtWidgets.QButtonGroup(self); self.btn_group.setExclusive(True)
-        for i, (name, color) in enumerate(LABELS):
-            b = QtWidgets.QPushButton(f"{i+1}. {name}")
-            b.setCheckable(True)
-            b.setMinimumHeight(30)     # keep text from clipping when the column is crowded
-            b.setStyleSheet(self._btn_css(color, False))
-            b.clicked.connect(lambda _=False, idx=i: self.set_active_label(idx))
-            self.btn_group.addButton(b, i)
-            self.label_btns.append(b)
-            grid.addWidget(b, i // 2, i % 2)
-        right.addLayout(grid)
+        self._rebuild_label_buttons()      # from self.tax; rebuilt whenever the taxonomy changes
+        right.addLayout(self.label_grid)
         # segment controls
         seg = QtWidgets.QHBoxLayout()
         self.b_start = QtWidgets.QPushButton("Mark start (S)")
@@ -245,6 +246,14 @@ class UiMixin:
         tl_head.addWidget(self.view_overview_btn)
         tl_head.addWidget(self.view_tracks_btn)
         tl_head.addStretch(1)
+        # Per-video bulk relabel: every span of one phase becomes another phase, all rows at
+        # once, one undo. The way an old label set is folded into a new one, video by video.
+        self.merge_btn = QtWidgets.QPushButton("Merge labels…")
+        self.merge_btn.setToolTip("Map each phase in this video to another phase (e.g. fold "
+                                  "Mastoidectomy + Cochleostomy into one). Applies to this video "
+                                  "only; remembers the mapping for the next one. Ctrl+Z undoes.")
+        self.merge_btn.clicked.connect(self._merge_labels)
+        tl_head.addWidget(self.merge_btn)
         # Split lives in this HORIZONTAL row, next to the modal it replaces — the labeling
         # column's button rows are already against the laptop-height budget (tracks_test).
         self.split_btn = QtWidgets.QPushButton("Split / Retag (X)")
@@ -304,10 +313,10 @@ class UiMixin:
         folder/videos picker and the folder-export buttons and turns Review… into its
         'Open video + labels…' entry point."""
         if self.mode == "review":
-            for wdg in (self.folder_btn, self.annot_btn, self._videos_lbl, self.video_box,
-                        self.prev_vid, self.next_vid, self.done_lbl, self.export_btn,
-                        self.export_all_btn):
-                wdg.hide()
+            for wdg in (self.folder_btn, self.annot_btn, self.labels_btn, self._videos_lbl,
+                        self.video_box, self.prev_vid, self.next_vid, self.done_lbl,
+                        self.export_btn, self.export_all_btn):
+                wdg.hide()             # no folder to define labels for (taxonomy comes from beside the CSV)
             self._top_spacer.show()    # keep the right logo flush right without the videos dropdown
             self.review_btn.setText("Open video + labels…")
             self.review_btn.setToolTip("Open a video + labels CSV to review (and optionally edit)")
@@ -320,8 +329,48 @@ class UiMixin:
         self._set_tl_state()           # repaint the newly shown page with the current state
 
     def _set_tl_state(self):
-        self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending)
-        self.tracks.set_state(self.nframes, self.segments, self.cur, self.pending)
+        self.timeline.set_state(self.nframes, self.segments, self.cur, self.pending, self.tax)
+        self.tracks.set_state(self.nframes, self.segments, self.cur, self.pending, self.tax)
+
+    # ---------- taxonomy -> label buttons ----------
+    def _rebuild_label_buttons(self):
+        """(Re)build the label buttons from self.tax. Called whenever the taxonomy changes:
+        a folder with its own taxonomy.json, a redirected annotations folder, a Labels…
+        save, or a reviewed CSV with a taxonomy beside it. Keeps the active label valid
+        (a 13 -> 3 shrink must not leave active_idx pointing past the end)."""
+        for b in self.label_btns:
+            self.btn_group.removeButton(b)
+            self.label_grid.removeWidget(b)
+            b.hide()
+            b.setParent(None)          # detach NOW: deleteLater is deferred, and a removed-but-
+            b.deleteLater()            # still-parented button paints over the video meanwhile
+        self.label_btns = []
+        for i, (name, color) in enumerate(self.tax.labels):
+            b = QtWidgets.QPushButton(f"{i + 1}. {name}")
+            b.setCheckable(True)
+            b.setMinimumHeight(30)     # keep text from clipping when the column is crowded
+            b.setStyleSheet(self._btn_css(color, False))
+            b.clicked.connect(lambda _=False, idx=i: self.set_active_label(idx))
+            self.btn_group.addButton(b, i)
+            self.label_btns.append(b)
+            self.label_grid.addWidget(b, i // 2, i % 2)
+        self.active_idx = max(0, min(self.active_idx, len(self.label_btns) - 1))
+        self._style_label_buttons()
+        on = self._can_edit()
+        for b in self.label_btns:
+            b.setEnabled(on)
+
+    def _apply_taxonomy(self, tax):
+        """Switch this canvas to `tax`: buttons, chip menus, timeline colours, stats."""
+        self.tax = tax
+        self._rebuild_label_buttons()
+        self._set_tl_state()
+
+    def _style_label_buttons(self):
+        for i, b in enumerate(self.label_btns):
+            on = i == self.active_idx
+            b.setChecked(on)
+            b.setStyleSheet(self._btn_css(self.tax.labels[i][1], on))
 
     def _scroll_to_label(self, label):
         """Bring a phase's row into view on the Tracks page (no-op if it has no row)."""
@@ -331,9 +380,10 @@ class UiMixin:
                                               0, TrackTimeline.ROW_H)
 
     def _btn_css(self, color, on):
-        # constant border WIDTH (colour changes on select) so the text never reflows/clips
+        # constant border WIDTH (colour changes on select) so the text never reflows/clips;
+        # text black or white by luminance, since a user-picked colour can be pale
         border = "2px solid #111" if on else "2px solid #cccccc"
-        return (f"QPushButton{{background:{color};color:white;font-weight:bold;"
+        return (f"QPushButton{{background:{color};color:{text_color_for(color)};font-weight:bold;"
                 f"border:{border};border-radius:6px;padding:5px 8px;text-align:left;}}")
 
     def _shortcuts(self):
@@ -356,7 +406,9 @@ class UiMixin:
         sc("Ctrl+Z", self.undo_last)
         sc(Qt.Key_Delete, self.delete_at_playhead)
         sc(Qt.Key_Backspace, self.delete_at_playhead)
-        for i in range(min(9, len(LABELS))):   # only the first 9 labels get a 1..9 hotkey
+        # 1..9 always: the taxonomy can change at runtime but shortcuts are bound once, so
+        # set_active_label ignores a digit past the current label count
+        for i in range(9):
             sc(str(i + 1), lambda idx=i: self.set_active_label(idx))
 
     def _fire_shortcut(self, fn):
@@ -380,7 +432,7 @@ class UiMixin:
         self._set_tl_state()
         # stats — count unique painted frames (matches the exported per-frame labels,
         # so overlapping segments can't inflate the totals past 100%)
-        counts = {n: 0 for n in LABEL_NAMES}
+        counts = {n: 0 for n in self.tax.names}
         for lab in expand_segments(self.segments, self.nframes):
             if lab:
                 counts[lab] = counts.get(lab, 0) + 1
@@ -397,10 +449,14 @@ class UiMixin:
             head = (f"labeled: {labeled}/{self.nframes}  "
                     f"({missing} frame{'s' if missing != 1 else ''} unlabeled — G jumps there)")
         lines = [head, ""]
-        for n in LABEL_NAMES:
+        # taxonomy order first, then whatever the file holds OUTSIDE the taxonomy (an old
+        # CSV, or a pass mid-way through folding one label set into another) -- a labeled
+        # frame must never vanish from the stats just because its phase has no button
+        for n in self.tax.names + [n for n in counts if n not in self.tax]:
             c = counts[n]
             if c:
-                lines.append(f"{n:<18} {c:>6}  {100*c/self.nframes:4.1f}%")
+                mark = "" if n in self.tax else "  (not in taxonomy)"
+                lines.append(f"{n:<18} {c:>6}  {100*c/self.nframes:4.1f}%{mark}")
         self.stats.setPlainText("\n".join(lines))
         # done indicator on the current combo entry (skip in review mode: the combo still
         # points at a folder video that this review data does not belong to)

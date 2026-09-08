@@ -1,7 +1,7 @@
 """Label selection, mark start/end, delete, and the note binding."""
 from __future__ import annotations
 
-from ..core import LABELS, LABEL_NAMES, can_retag, find_gaps, merge_adjacent
+from ..core import can_retag, find_gaps, merge_adjacent
 
 
 class LabelingMixin:
@@ -11,14 +11,14 @@ class LabelingMixin:
     def set_active_label(self, idx):
         if not self._can_edit():                    # read-only QC: ignore the digit hotkeys
             return
+        if not (0 <= idx < len(self.tax)):          # 1..9 are always bound; a digit past the
+            return                                  # taxonomy's length is simply a no-op
         changed = idx != self.active_idx
         self.active_idx = idx
-        for i, b in enumerate(self.label_btns):
-            b.setChecked(i == idx)
-            b.setStyleSheet(self._btn_css(LABELS[i][1], i == idx))
-        self.status.showMessage(f"Active label: {LABEL_NAMES[idx]}   (Mark start = S, Mark end = E)")
+        self._style_label_buttons()
+        self.status.showMessage(f"Active label: {self.tax.names[idx]}   (Mark start = S, Mark end = E)")
         if changed:
-            self._log(f"active label -> {LABEL_NAMES[idx]}")
+            self._log(f"active label -> {self.tax.names[idx]}")
 
     # ---------- resume jump (back to where annotation left off) ----------
     def jump_to_resume(self):
@@ -164,9 +164,9 @@ class LabelingMixin:
             self._note_seg = None
             self.note_edit.blockSignals(True); self.note_edit.clear(); self.note_edit.blockSignals(False)
         self.pending = self.cur
-        self.status.showMessage(f"Recording '{LABEL_NAMES[self.active_idx]}' from frame {self.cur} … press E at the end")
+        self.status.showMessage(f"Recording '{self.tax.names[self.active_idx]}' from frame {self.cur} … press E at the end")
         self._set_tl_state()
-        self._log(f"mark start @ frame {self.cur} ({self.cur / self.fps:.1f}s)  label={LABEL_NAMES[self.active_idx]}")
+        self._log(f"mark start @ frame {self.cur} ({self.cur / self.fps:.1f}s)  label={self.tax.names[self.active_idx]}")
 
     def mark_end(self):
         if not self._can_edit():
@@ -175,8 +175,8 @@ class LabelingMixin:
             self.status.showMessage("Press 'Mark start (S)' first."); return
         s, e = sorted((self.pending, self.cur))
         note = self.note_edit.toPlainText().strip()
-        self._snapshot(f"add {LABEL_NAMES[self.active_idx]} {s}-{e}")
-        self.segments.append([s, e, LABEL_NAMES[self.active_idx], note])
+        self._snapshot(f"add {self.tax.names[self.active_idx]} {s}-{e}")
+        self.segments.append([s, e, self.tax.names[self.active_idx], note])
         pre = len(self.segments)
         self.segments = merge_adjacent(self.segments)   # fold into same-label touching/overlapping spans
         merged = len(self.segments) < pre
@@ -185,11 +185,11 @@ class LabelingMixin:
         self.note_edit.clear()
         self._save_segments()
         self.refresh()
-        self._scroll_to_label(LABEL_NAMES[self.active_idx])   # bring the row into view on Tracks
-        self.status.showMessage(f"Added {LABEL_NAMES[self.active_idx]}: {s}-{e}"
+        self._scroll_to_label(self.tax.names[self.active_idx])   # bring the row into view on Tracks
+        self.status.showMessage(f"Added {self.tax.names[self.active_idx]}: {s}-{e}"
                                 + ("  (merged with an adjacent same-label span)" if merged else ""))
         note_1line = note.replace("\n", " ")   # keep the action log to one line per entry
-        self._log(f"mark end -> {LABEL_NAMES[self.active_idx]}  {s}-{e}  "
+        self._log(f"mark end -> {self.tax.names[self.active_idx]}  {s}-{e}  "
                   f"({s / self.fps:.1f}s-{e / self.fps:.1f}s)"
                   + (f"  note={note_1line}" if note else "")
                   + ("  [merged with adjacent same-label span]" if merged else ""))

@@ -4,6 +4,46 @@ All notable changes to the CI Phase Annotator. Versions are git tags on `main`.
 
 ---
 
+## [1.5.0] — 2026-08-27
+
+An editable phase taxonomy, so a label set can be defined in the GUI and an existing
+annotation pass folded into it. Prompted by a request to collapse the 13 labels to 3
+coarse phases (pre + Cochleostomy / Electrode Loading + Insertion / post + Packing).
+
+### Added
+
+- **Labels…** — define the phases for the current annotations folder: add, remove,
+  reorder, recolour (colour picker; button text flips black/white by luminance). Saved
+  to `<annotations folder>/taxonomy.json`; a folder without one uses the built-in 13,
+  so nothing changes for existing folders. The taxonomy is **per folder**, which is
+  how one video folder carries a 13-label pass in `annotations/` and a 3-phase pass in
+  a redirected folder side by side — *Annotations…* now copies `taxonomy.json` along
+  with the CSVs (never over a target's own). Hotkeys `1`–`9` follow the order.
+
+  There is deliberately **no rename**: add the new phase and fold the old one into it
+  with *Merge labels…*. One code path for "these spans now carry that name", and no
+  cross-file surprise from a table edit that looked like a typo fix. Removing a phase
+  that is in use asks first and keeps its spans.
+
+- **Merge labels…** — per video, a mapping table: every phase present → the phase it
+  becomes. One Apply relabels all rows and folds touching same-phase spans; **one
+  Ctrl+Z undoes it**. The mapping is remembered, so the next video's table opens
+  pre-filled. This is the intended way to move a folder from one label set to another,
+  one deliberate Apply per video. Works under the lock; blocked in read-only review.
+
+- **Labels outside the taxonomy never disappear.** A video mid-way through a merge
+  holds old and new labels at once. The stats panel lists both (legacy ones marked
+  *not in taxonomy*), the Tracks page gives each its row, the timeline paints legacy
+  spans grey, and the relabel / split menus still offer any label present in the file.
+
+### Changed
+
+- The taxonomy is per **canvas**, not a module constant — the Review tab shows a CSV
+  under the `taxonomy.json` beside it (else the built-in 13) independently of what the
+  Phase Annotation tab is using.
+
+---
+
 ## [1.4.0] — 2026-08-27
 
 Splitting a phase from the timeline, without *Edit spans…*. Prompted by long spans

@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
-from ..core import LABEL_COLOR, UNLABELED
+from ..core import UNLABELED
+from ..taxonomy import DEFAULT as DEFAULT_TAXONOMY
 
 # ----------------------------------------------------------- timeline widget
 class Timeline(QtWidgets.QWidget):
@@ -30,14 +31,17 @@ class Timeline(QtWidgets.QWidget):
         self.cur = 0
         self.pending = None              # pending segment start frame
         self.editable = True             # False in review mode -> a press only seeks
+        self.tax = DEFAULT_TAXONOMY      # colours come from the canvas's taxonomy (set_state)
         self._press = None               # press/drag state; see mousePressEvent
         self._contacts = []              # seam x-positions flagging a clean touch during a drag
 
-    def set_state(self, nframes, segments, cur, pending):
+    def set_state(self, nframes, segments, cur, pending, tax=None):
         self.nframes = max(1, nframes)
         self.segments = segments
         self.cur = cur
         self.pending = pending
+        if tax is not None:
+            self.tax = tax
         self.update()
 
     def _x(self, frame, w):
@@ -136,7 +140,7 @@ class Timeline(QtWidgets.QWidget):
         # segments
         for s, e, lab, *_ in self.segments:
             x0, x1 = self._x(s, w), self._x(e + 1, w)
-            p.fillRect(x0, 4, max(1, x1 - x0), h - 8, QtGui.QColor(LABEL_COLOR.get(lab, "#888888")))
+            p.fillRect(x0, 4, max(1, x1 - x0), h - 8, QtGui.QColor(self.tax.color(lab)))
         # pending start marker
         if self.pending is not None:
             x = self._x(self.pending, w)

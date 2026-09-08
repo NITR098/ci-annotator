@@ -8,6 +8,7 @@ from pathlib import Path
 from PySide6 import QtWidgets
 from ..core import (save_segments, export_frames_csv, load_labels_csv,
                     load_provenance, _safe_fps)
+from ..taxonomy import TAXONOMY_FILENAME, Taxonomy
 
 
 class ReviewMixin:
@@ -19,7 +20,7 @@ class ReviewMixin:
             b.setEnabled(on)
         for w in (self.b_start, self.b_end, self.b_del, self.note_edit,
                   self.annotator_edit, self.export_btn, self.export_all_btn,
-                  self.edit_spans_btn, self.split_btn):
+                  self.edit_spans_btn, self.split_btn, self.merge_btn, self.labels_btn):
             w.setEnabled(on)
 
     def _choose_review(self):
@@ -77,6 +78,8 @@ class ReviewMixin:
         self._loaded = True
         self.loaded_idx = -1          # not a folder video -> _save_segments no-ops
         self.exported = True          # nothing to export/guard in review
+        # show the CSV under the label set it was made with, when one sits beside it
+        self._apply_taxonomy(Taxonomy.load(Path(csv_path).parent / TAXONOMY_FILENAME))
         self._set_editing_enabled(False)  # read-only until the user ticks "Edit labels"
         self._apply_timeline_editable()   # review + not editable -> no drag
         self._update_review_ui()
@@ -149,11 +152,12 @@ class ReviewMixin:
         for b in self.label_btns:
             b.setEnabled(on)
         for wdg in (self.b_start, self.b_end, self.b_del,
-                    self.annotator_edit, self.edit_spans_btn, self.split_btn):
+                    self.annotator_edit, self.edit_spans_btn, self.split_btn, self.merge_btn):
             wdg.setEnabled(on)
         self.note_edit.setEnabled(on and self.review_schema == "segments")
         self.export_btn.setEnabled(False)
         self.export_all_btn.setEnabled(False)
+        self.labels_btn.setEnabled(False)      # no annotations folder to save a taxonomy into
 
     def _update_review_ui(self):
         inrev = self.review_mode
