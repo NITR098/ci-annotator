@@ -50,6 +50,10 @@ as you go, so you can stop and resume anytime.
 - **Non-destructive editing** — drag boundaries (with snap-to-touch + a green
   no-overlap cue), right-click **relabel**, and an **Edit spans…** table for
   typing exact frame numbers
+- **Split a phase from the timeline** (`X` / `Shift+X`, or right-click a span) —
+  cut at the playhead and hand the tail (or the head) to another phase; with a
+  **Mark start** open inside the span, carves that range out of the middle
+  instead. **Ctrl+Z** undoes the last edit
 - **Per-phase notes** bound to the phase under the playhead
 - **Resume** (`⟲` / `R`) — jump straight back to where annotation left off;
   `Space` always pauses playback, in either direction

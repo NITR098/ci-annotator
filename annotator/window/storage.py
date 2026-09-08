@@ -369,8 +369,16 @@ class StorageMixin:
     def _log(self, msg: str):
         """Append a timestamped line to logs/<video>.log and the GUI panel."""
         path = self.current_path()
-        if path is None:
+        if path is not None:
+            lp = self._log_path(path)
+        elif self.review_mode and self.review_video_path is not None:
+            # The Review tab never loads a video FOLDER, so current_path() is always None
+            # there and every edit made in editable review (relabel, split, Edit spans)
+            # used to leave no record at all. Keep it beside the reviewed video instead.
+            rv = Path(self.review_video_path)
+            lp = rv.parent / LOG_DIRNAME / f"{rv.stem}.log"
+        else:
             return
         line = f"[{datetime.now():%Y-%m-%d %H:%M:%S}] {msg}"
-        append_log(self._log_path(path), line)
+        append_log(lp, line)
         self.log_view.appendPlainText(line)

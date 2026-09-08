@@ -245,6 +245,15 @@ class UiMixin:
         tl_head.addWidget(self.view_overview_btn)
         tl_head.addWidget(self.view_tracks_btn)
         tl_head.addStretch(1)
+        # Split lives in this HORIZONTAL row, next to the modal it replaces — the labeling
+        # column's button rows are already against the laptop-height budget (tracks_test).
+        self.split_btn = QtWidgets.QPushButton("Split / Retag (X)")
+        self.split_btn.setToolTip("Split the phase at the playhead and give one side to another "
+                                  "phase (X = from here on, Shift+X = up to here).\n"
+                                  "With a Mark start open inside the phase, carves out that range "
+                                  "instead. Ctrl+Z undoes the last edit.")
+        self.split_btn.clicked.connect(lambda: self.retag_at_playhead())
+        tl_head.addWidget(self.split_btn)
         self.edit_spans_btn = QtWidgets.QPushButton("Edit spans…")
         self.edit_spans_btn.setToolTip("Edit phase spans in a table — type exact start/end frames")
         self.edit_spans_btn.clicked.connect(self._edit_spans)
@@ -342,6 +351,9 @@ class UiMixin:
         sc("E", self.mark_end)
         sc("R", self.jump_to_resume)
         sc("G", self.jump_to_gap)
+        sc("X", self.retag_at_playhead)                                  # split: tail becomes…
+        sc("Shift+X", lambda: self.retag_at_playhead(direction="head"))  # split: head becomes…
+        sc("Ctrl+Z", self.undo_last)
         sc(Qt.Key_Delete, self.delete_at_playhead)
         sc(Qt.Key_Backspace, self.delete_at_playhead)
         for i in range(min(9, len(LABELS))):   # only the first 9 labels get a 1..9 hotkey

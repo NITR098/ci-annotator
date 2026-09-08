@@ -18,6 +18,8 @@ from annotator.core import (  # noqa: F401
     list_videos,
     detect_overlaps,
     find_gaps,
+    can_retag,
+    retag_range,
     load_labels_csv,
     merge_adjacent,
     load_provenance,

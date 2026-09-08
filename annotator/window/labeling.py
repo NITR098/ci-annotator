@@ -1,7 +1,7 @@
 """Label selection, mark start/end, delete, and the note binding."""
 from __future__ import annotations
 
-from ..core import LABELS, LABEL_NAMES, find_gaps, merge_adjacent
+from ..core import LABELS, LABEL_NAMES, can_retag, find_gaps, merge_adjacent
 
 
 class LabelingMixin:
@@ -76,6 +76,40 @@ class LabelingMixin:
                 f"{total} frame{'s' if total != 1 else ''} total)"
                 + (" — press S to label it" if self._can_edit() else ""))
 
+    # ---------- split the phase at the playhead (X) ----------
+    def retag_at_playhead(self, direction="tail"):
+        """X / Shift+X: cut the phase under the playhead and hand one side to another
+        phase, picked from a chip menu. X gives away the tail (from here on), Shift+X the
+        head (up to here).
+
+        The cut lands on the PLAYHEAD, the only frame-exact cursor there is: a 30k-frame
+        video maps ~21 frames to one timeline pixel, and this boundary is the annotation
+        product. With a Mark start open inside the same span, X instead carves out the
+        S..playhead range -- a short interruption punched into the middle of a long phase,
+        without the cross-phase overlap that S..E would leave behind.
+
+        Note there is no bare split: two touching same-phase spans are always merged back
+        into one (merge_adjacent), so a cut must assign a different phase to survive."""
+        if not self._can_edit() or self.cap is None or self.nframes == 0:
+            return
+        seg = self._seg_at_playhead()
+        if seg is None:
+            self.status.showMessage(f"No phase at frame {self.cur} to split"
+                                    " — press S to start labeling this gap.")
+            return
+        idx = next(i for i, x in enumerate(self.segments) if x is seg)
+        s, e = int(seg[0]), int(seg[1])
+        rng = self._pending_range(s, e, self.cur, self.pending)
+        consume = rng is not None
+        if rng is None:
+            rng = (s, self.cur - 1) if direction == "head" else (self.cur, e)
+        reason = can_retag(self.segments, idx, rng[0], rng[1])   # shape only: no phase picked yet
+        if reason:
+            side = "up to here" if direction == "head" else "from here on"
+            self.status.showMessage(f"Cannot split {side} — {reason}.")
+            return
+        self._retag_menu(idx, rng[0], rng[1], consume_pending=consume)
+
     # ---------- Note field <-> phase-at-playhead binding ----------
     def _seg_at_playhead(self):
         """Topmost segment covering the playhead (last in paint order wins), or None."""
@@ -141,6 +175,7 @@ class LabelingMixin:
             self.status.showMessage("Press 'Mark start (S)' first."); return
         s, e = sorted((self.pending, self.cur))
         note = self.note_edit.toPlainText().strip()
+        self._snapshot(f"add {LABEL_NAMES[self.active_idx]} {s}-{e}")
         self.segments.append([s, e, LABEL_NAMES[self.active_idx], note])
         pre = len(self.segments)
         self.segments = merge_adjacent(self.segments)   # fold into same-label touching/overlapping spans
@@ -165,6 +200,7 @@ class LabelingMixin:
         hit = [seg for seg in self.segments if seg[0] <= self.cur <= seg[1]]
         if hit:
             seg = hit[-1]
+            self._snapshot(f"delete {seg[2]} {int(seg[0])}-{int(seg[1])}")
             self.segments.remove(seg)
             self.exported = False
             self._save_segments(); self.refresh()

@@ -19,7 +19,7 @@ class ReviewMixin:
             b.setEnabled(on)
         for w in (self.b_start, self.b_end, self.b_del, self.note_edit,
                   self.annotator_edit, self.export_btn, self.export_all_btn,
-                  self.edit_spans_btn):
+                  self.edit_spans_btn, self.split_btn):
             w.setEnabled(on)
 
     def _choose_review(self):
@@ -149,7 +149,7 @@ class ReviewMixin:
         for b in self.label_btns:
             b.setEnabled(on)
         for wdg in (self.b_start, self.b_end, self.b_del,
-                    self.annotator_edit, self.edit_spans_btn):
+                    self.annotator_edit, self.edit_spans_btn, self.split_btn):
             wdg.setEnabled(on)
         self.note_edit.setEnabled(on and self.review_schema == "segments")
         self.export_btn.setEnabled(False)

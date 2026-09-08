@@ -200,6 +200,73 @@ def merge_adjacent(segments) -> list[list]:
     return out
 
 
+def can_retag(segments, idx, a, b, new_label=None) -> str:
+    """"" when retagging frames [a, b] inside segments[idx] to new_label is a legal edit,
+    else a short human-readable reason why it is not.
+
+    With new_label=None only the SHAPE is checked, so a caller can decide whether to offer
+    the action before it knows which phase the user will pick. Both the menu's enabled
+    state and the commit guard go through here, so the two can never disagree -- the same
+    trick find_gaps plays for the coverage stat, the G jump, and the export gate.
+    """
+    if not (0 <= idx < len(segments)):
+        return "that phase span no longer exists"
+    seg = segments[idx]
+    s, e, old = int(seg[0]), int(seg[1]), seg[2]
+    a, b = int(a), int(b)
+    if a > b:
+        return "the range is empty"
+    if a < s or b > e:
+        return f"frames {a}-{b} are not inside {old} {s}-{e}"
+    if a == s and b == e:
+        return f"that covers the whole {old} span -- relabel it instead of splitting it"
+    if new_label is None:
+        return ""
+    if new_label == old:
+        return (f"both pieces would be {old}, and same-phase spans that touch are always "
+                "merged back into one -- pick a different phase")
+    # A span loaded from an old CSV can carry a label outside the current taxonomy. Allow
+    # any label already present in this file, so retagging a piece BACK to its original
+    # phase stays possible (LABEL_NAMES alone would strand a legacy span after one split).
+    if new_label not in (set(LABEL_NAMES) | {str(x[2]) for x in segments}):
+        return f"unknown phase '{new_label}'"
+    return ""
+
+
+def retag_range(segments, idx, a, b, new_label):
+    """Give frames [a, b] inside segments[idx] to new_label, leaving the untouched
+    remainder(s) on the original phase. Returns a new merged list, or None when the edit
+    is illegal (see can_retag).
+
+    This is the one primitive behind splitting a phase, because a *bare* split is
+    impossible: merge_adjacent buckets by label and folds same-label spans that touch, so
+    cutting one span into two same-label halves is an exact no-op. Cutting and assigning a
+    different phase in ONE commit puts the pieces in different buckets, which survives.
+
+    Three shapes fall out of the one function:
+        a = playhead, b = seg end   -> split, the tail becomes new_label
+        a = seg start, b = playhead -> split, the head becomes new_label
+        seg start < a, b < seg end  -> carve a different phase out of the middle
+
+    The remainder keeps the original note verbatim; the new piece starts with none (a
+    copy would follow the new label into whatever span it later merges with, describing
+    frames it never covered).
+    """
+    if can_retag(segments, idx, a, b, new_label):
+        return None
+    seg = segments[idx]
+    s, e, old = int(seg[0]), int(seg[1]), seg[2]
+    note = seg[3] if len(seg) > 3 else ""
+    a, b = int(a), int(b)
+    pieces = [[a, b, new_label, ""]]
+    if a > s:
+        pieces.append([s, a - 1, old, note])
+    if b < e:
+        pieces.append([b + 1, e, old, note])
+    rest = [list(x) for i, x in enumerate(segments) if i != idx]
+    return merge_adjacent(rest + pieces)
+
+
 def load_labels_csv(path) -> list[list]:
     """Load a labels CSV for review, auto-detecting the schema:
 
