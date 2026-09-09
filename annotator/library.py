@@ -20,6 +20,7 @@ import os
 import re
 from pathlib import Path
 
+from .paths import LIBRARY_DIRNAME, PORTABLE_DIR
 from .taxonomy import DEFAULT, PALETTE, Taxonomy, _HEX
 
 ENV_DIR = "CI_ANNOTATOR_DATA_DIR"        # override the app-data folder (tests, portable use)
@@ -29,6 +30,19 @@ PRESETS_DIRNAME = "presets"
 
 def _slug(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-") or "preset"
+
+
+def _nearest_existing(p: Path) -> Path:
+    while not p.exists() and p.parent != p:
+        p = p.parent
+    return p
+
+
+def _writable_location(p) -> bool:
+    """Could a file be written under `p`, WITHOUT creating anything: is the nearest
+    existing ancestor a writable directory?"""
+    q = _nearest_existing(Path(p))
+    return q.is_dir() and os.access(q, os.W_OK)
 
 
 def _write_atomic(path: Path, text: str) -> None:
@@ -52,11 +66,20 @@ class Library:
 
     @classmethod
     def default(cls) -> "Library":
-        """The per-user library: $CI_ANNOTATOR_DATA_DIR, else Qt's AppDataLocation
-        (~/Library/Application Support/<org>/<app> on macOS). Frozen-safe."""
+        """Where the library lives -- first match wins:
+          1. $CI_ANNOTATOR_DATA_DIR
+          2. <the folder the app is in>/library/  -- portable: beside app.py in a checkout,
+             beside the .exe / the .app bundle in a build. Easy to find on any platform,
+             and it travels with the app folder (or the repo) between machines.
+          3. Qt's AppDataLocation (~/Library/Application Support/<org>/<app>) -- only when
+             the app sits somewhere read-only (/Applications, Program Files).
+        Never creates anything; the folder appears on the first save."""
         env = os.environ.get(ENV_DIR)
         if env:
             return cls(env)
+        beside = PORTABLE_DIR / LIBRARY_DIRNAME
+        if _writable_location(beside):
+            return cls(beside)
         try:
             from PySide6 import QtCore
             loc = QtCore.QStandardPaths.writableLocation(
@@ -87,13 +110,14 @@ class Library:
         merely constructing the app never touches the disk."""
         if self.root is None:
             return ""
-        p = self.root
-        while not p.exists() and p.parent != p:
-            p = p.parent
-        if not (p.is_dir() and os.access(p, os.W_OK)):
+        if not _writable_location(self.root):
             self.warning = self.warning or (f"Label library folder is not writable ({self.root}) "
                                             "— presets and colours will not be remembered")
         return self.warning
+
+    def ensure_folder(self) -> bool:
+        """Create the folder now (e.g. to reveal it in Finder / Explorer)."""
+        return self._ensure_dir()
 
     # ---- registry ----
     def _load_registry(self):

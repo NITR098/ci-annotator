@@ -228,6 +228,11 @@ check("review: empty CSV -> built-in phases", r.review_tax_box.currentData() == 
 # ================= E. Labels… editor with a library =================
 ed = LabelEditor(w.tax, {}, parent=w, library=shared)
 check("editor: preset buttons exist with a library", hasattr(ed, "preset_btn") and hasattr(ed, "save_preset_btn"))
+check("editor: says where presets live and offers to open the folder",
+      hasattr(ed, "open_folder_btn") and ed.open_folder_btn.isEnabled()
+      and str(shared.root) in ed.open_folder_btn.toolTip(), ed.open_folder_btn.toolTip())
+check("editor: in-memory library -> Open folder is disabled",
+      not LabelEditor(w.tax, {}, parent=w, library=Library(None)).open_folder_btn.isEnabled())
 check("editor: no preset buttons without one", not hasattr(LabelEditor(w.tax, {}, parent=w), "preset_btn"))
 check("editor: name fields have a completer over the registry",
       ed.table.cellWidget(0, 1).completer() is not None
@@ -272,10 +277,28 @@ ed.deleteLater()
 # ================= F. wiring: default(), app-name path, the real folder =================
 check("Library.default() honours the env var", Library.default().root == LIBDIR)
 saved_env = os.environ.pop(ENV_DIR)
+import annotator.library as libmod
+from annotator.paths import PORTABLE_DIR, LIBRARY_DIRNAME
+beside = PORTABLE_DIR / LIBRARY_DIRNAME
+beside_before = beside.exists()
 d = Library.default()
-check("Library.default() without the env var -> Qt's app-data path under <org>/<app>",
-      str(d.root).endswith(os.path.join("BAGL", "CI Phase Annotator")), str(d.root))
-check("constructing it created nothing", real_before == (REAL.exists(), sorted(p.name for p in REAL.rglob("*")) if REAL.exists() else []))
+check("Library.default(): beside the app (portable) when that folder is writable",
+      d.root == beside and PORTABLE_DIR == AD, f"{d.root}  (app dir {PORTABLE_DIR})")
+check("constructing it created nothing beside the app", beside.exists() == beside_before)
+check("...nor in the per-user app-data folder",
+      real_before == (REAL.exists(), sorted(p.name for p in REAL.rglob("*")) if REAL.exists() else []))
+# an app sitting somewhere read-only (/Applications, Program Files) falls back to app-data
+ro = Path(tempfile.mkdtemp(prefix="ci_ro_")); os.chmod(ro, 0o555)
+libmod.PORTABLE_DIR = ro
+try:
+    d2 = Library.default()
+    check("Library.default(): read-only app folder -> Qt's app-data path under <org>/<app>",
+          str(d2.root).endswith(os.path.join("BAGL", "CI Phase Annotator")), str(d2.root))
+    check("...still creating nothing",
+          real_before == (REAL.exists(), sorted(p.name for p in REAL.rglob("*")) if REAL.exists() else []))
+finally:
+    libmod.PORTABLE_DIR = PORTABLE_DIR
+    os.chmod(ro, 0o755)
 os.environ[ENV_DIR] = saved_env
 mw = ci.MainWindow(video_dir=A)
 check("MainWindow: one Library for both tabs, from the env dir",
@@ -288,6 +311,7 @@ for c in mw.canvases():
 mw.close()
 real_after = (REAL.exists(), sorted(p.name for p in REAL.rglob("*")) if REAL.exists() else [])
 check("the REAL per-user app-data folder is untouched by this suite", real_after == real_before, f"{REAL}")
+check("the repo's own library/ folder is untouched by this suite", beside.exists() == beside_before, str(beside))
 r.shutdown(); w.shutdown()
 
 print("\n" + "=" * 60)

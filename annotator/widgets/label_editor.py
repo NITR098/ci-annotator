@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6 import QtGui, QtWidgets
+from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 from ..taxonomy import PALETTE, Taxonomy
 
@@ -71,7 +71,11 @@ class LabelEditor(QtWidgets.QDialog):
         v.addLayout(row_btns)
         if self.library is not None:           # presets get their own row: the button row is full
             preset_row = QtWidgets.QHBoxLayout()
-            preset_row.addWidget(QtWidgets.QLabel("Presets (app-wide):"))
+            loc = (str(self.library.root) if self.library.root is not None
+                   else "kept in memory only — no writable folder")
+            where = QtWidgets.QLabel("Presets (app-wide):")
+            where.setToolTip(f"Stored in:\n{loc}")
+            preset_row.addWidget(where)
             self.preset_btn = QtWidgets.QPushButton("Load preset ▾")
             self.preset_btn.setToolTip("Replace the table with a saved phase set, import a folder's "
                                        "taxonomy.json as a preset, or delete a preset")
@@ -81,8 +85,13 @@ class LabelEditor(QtWidgets.QDialog):
             self.save_preset_btn = QtWidgets.QPushButton("Save as preset…")
             self.save_preset_btn.setToolTip("Save this table as a named phase set, reusable in any folder")
             self.save_preset_btn.clicked.connect(lambda: self.save_as_preset())
+            self.open_folder_btn = QtWidgets.QPushButton("Open folder")
+            self.open_folder_btn.setToolTip(f"Reveal the library folder in Finder / Explorer:\n{loc}")
+            self.open_folder_btn.setEnabled(self.library.root is not None)
+            self.open_folder_btn.clicked.connect(lambda: self.open_folder())
             preset_row.addWidget(self.preset_btn)
             preset_row.addWidget(self.save_preset_btn)
+            preset_row.addWidget(self.open_folder_btn)
             preset_row.addStretch(1)
             v.addLayout(preset_row)
 
@@ -289,6 +298,14 @@ class LabelEditor(QtWidgets.QDialog):
         ok = self.library.delete_preset(name)
         self._refresh_status(f"deleted preset '{name}'" if ok else f"preset '{name}' not found")
         return ok
+
+    def open_folder(self) -> bool:
+        """Reveal the library folder (creating it first, so there is something to show)."""
+        if self.library is None or self.library.root is None or not self.library.ensure_folder():
+            self._say(self.library.warning if self.library else "no library", err=True)
+            return False
+        QtGui.QDesktopServices.openUrl(QtCore.QUrl.fromLocalFile(str(self.library.root)))
+        return True
 
     def _import_dialog(self):
         path, _ = QtWidgets.QFileDialog.getOpenFileName(

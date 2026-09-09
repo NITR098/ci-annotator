@@ -11,9 +11,14 @@ folders, and a Review pane that can show any CSV under any label set.
 
 ### Added
 
-- **Label library** (`annotator/library.py`) — plain JSON in Qt's app-data folder
-  (`~/Library/Application Support/BAGL/CI Phase Annotator/`, overridable with
-  `CI_ANNOTATOR_DATA_DIR`):
+- **Label library** (`annotator/library.py`) — plain JSON in **`library/` beside the
+  app**: next to `app.py` in a checkout, next to the `.exe` / the `.app` bundle in a
+  build (never *inside* the bundle — a one-file build extracts to a temp folder on every
+  launch). Easy to find on any platform, and it travels with the app folder or the repo.
+  Falls back to the OS app-data folder (`~/Library/Application Support/BAGL/CI Phase
+  Annotator/`) only when the app sits somewhere read-only (`/Applications`, `Program
+  Files`); `CI_ANNOTATOR_DATA_DIR` overrides both. *Labels…* shows the folder in use and
+  has an *Open folder* button:
   - a **registry** of every label ever saved, name → colour. It fills itself: saving in
     *Labels…* or opening any folder that has a `taxonomy.json` records its labels. So the
     same phase name gets the same colour in every folder, and *Labels…* autocompletes

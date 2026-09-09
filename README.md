@@ -57,8 +57,11 @@ as you go, so you can stop and resume anytime.
 - **Label library** — every label you save is remembered app-wide (name → colour), so
   the same phase gets the same colour everywhere and **Labels…** autocompletes it; and
   named **presets** ("CI 3-phase") load into any folder with one click. Plain JSON in
-  `~/Library/Application Support/BAGL/CI Phase Annotator/` — a preset is itself a
-  `taxonomy.json`, so it moves between machines as one file
+  **`library/` beside the app** — next to `app.py` in a checkout, next to the `.exe` /
+  `.app` in a build — so it is easy to find on any platform and travels with the app
+  folder or the repo (falls back to the OS app-data folder only if that spot is
+  read-only; `CI_ANNOTATOR_DATA_DIR` overrides). **Labels…** shows the folder in use and
+  opens it. A preset is itself a `taxonomy.json`, so it also moves as one file
 - **Review "show under" picker** — a CSV with no `taxonomy.json` beside it is shown
   under its own labels in their remembered colours (a never-seen name gets its own
   colour, never grey); or pick a preset / the built-in phases, and every label the CSV
