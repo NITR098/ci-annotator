@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6 import QtWidgets
 from ..core import (save_segments, export_frames_csv, load_labels_csv,
                     load_provenance, _safe_fps)
-from ..taxonomy import TAXONOMY_FILENAME, Taxonomy
+from ..taxonomy import DEFAULT as DEFAULT_TAXONOMY, TAXONOMY_FILENAME, Taxonomy
 
 
 class ReviewMixin:
@@ -78,8 +78,7 @@ class ReviewMixin:
         self._loaded = True
         self.loaded_idx = -1          # not a folder video -> _save_segments no-ops
         self.exported = True          # nothing to export/guard in review
-        # show the CSV under the label set it was made with, when one sits beside it
-        self._apply_taxonomy(Taxonomy.load(Path(csv_path).parent / TAXONOMY_FILENAME))
+        self._resolve_review_taxonomy(csv_path)   # beside the CSV, else derived from it
         self._set_editing_enabled(False)  # read-only until the user ticks "Edit labels"
         self._apply_timeline_editable()   # review + not editable -> no drag
         self._update_review_ui()
@@ -93,6 +92,79 @@ class ReviewMixin:
                                    else "  — labels can't be saved back (multi-video/unknown schema)")
                                 + ("" if timing_ok else
                                    f"  ·  ⚠ last frame {self.nframes - 1} unreachable (container timing suspect)"))
+
+    # ---------- what to show the reviewed CSV under ----------
+    def _resolve_review_taxonomy(self, csv_path):
+        """Beside the CSV (its own taxonomy.json) if there is one; else derived from the
+        CSV's labels in order of first appearance, coloured from the library (a name the
+        registry has never seen gets its own palette colour, never grey -- in Review every
+        phase must be visible, including a model's 0/1/2); else the built-in phases."""
+        beside = Taxonomy.load(Path(csv_path).parent / TAXONOMY_FILENAME)
+        self._review_beside_tax = None if beside is DEFAULT_TAXONOMY else beside
+        order = list(dict.fromkeys(s[2] for s in sorted(self.segments, key=lambda x: int(x[0]))))
+        self._review_csv_tax = self.library.derive(order) if order else None
+        if self._review_beside_tax is not None:
+            self.library.remember(self._review_beside_tax)
+            choice, tax = "beside", self._review_beside_tax
+        elif self._review_csv_tax is not None:
+            choice, tax = "csv", self._review_csv_tax
+        else:
+            choice, tax = "builtin", DEFAULT_TAXONOMY
+        self._apply_taxonomy(tax)
+        self._populate_review_picker(choice)
+
+    def _review_tax_choices(self) -> list:
+        """[(key, text)] the picker offers for the open CSV."""
+        out = []
+        if self._review_beside_tax is not None:
+            out.append(("beside", "Beside the CSV (taxonomy.json)"))
+        if self._review_csv_tax is not None:
+            out.append(("csv", "From the CSV's own labels"))
+        out.append(("builtin", f"Built-in {len(DEFAULT_TAXONOMY)}"))
+        out += [(f"preset:{n}", f"Preset: {n}") for n in self.library.presets()]
+        return out
+
+    def _populate_review_picker(self, choice=None):
+        """(Re)fill the picker -- also right before it pops up, so a preset saved on the
+        other tab (same Library) is there without a signal round-trip. Keeps the current
+        choice unless one is given."""
+        box = self.review_tax_box
+        want = choice if choice is not None else box.currentData()
+        box.blockSignals(True)
+        box.clear()
+        for key, text in self._review_tax_choices():
+            box.addItem(text, key)
+        i = box.findData(want)
+        box.setCurrentIndex(i if i >= 0 else 0)
+        box.blockSignals(False)
+
+    def _review_tax_for(self, key):
+        if key == "beside":
+            return self._review_beside_tax
+        if key == "csv":
+            return self._review_csv_tax
+        if key == "builtin":
+            return DEFAULT_TAXONOMY
+        if isinstance(key, str) and key.startswith("preset:"):
+            return self.library.load_preset(key[len("preset:"):])
+        return None
+
+    def _on_review_tax_changed(self, _idx):
+        """Show the open CSV under the picked label set. Under a preset or the built-in
+        phases, every label the CSV carries that is NOT in the set paints grey and is
+        marked in the stats -- the QC view for 'is this file fully in the new phases?'."""
+        if not self.review_mode:
+            return
+        tax = self._review_tax_for(self.review_tax_box.currentData())
+        if tax is None:
+            return
+        self._apply_taxonomy(tax)
+        self.refresh()
+        missing = sorted({s[2] for s in self.segments} - set(tax.names))
+        self.status.showMessage(
+            f"Showing under: {self.review_tax_box.currentText()}"
+            + (f"   —   {len(missing)} label(s) in this CSV are NOT in it: {', '.join(missing)}"
+               if missing else "   —   every label in this CSV is in it"))
 
     # ---------- editable review (unlock + save the reviewed CSV) ----------
     def _can_edit(self) -> bool:
@@ -135,13 +207,22 @@ class ReviewMixin:
         self.review_editable = on
         self._set_review_editing(on)
         self._apply_timeline_editable()
+        switched = ""
+        if on and self.review_tax_box.currentData() == "csv":
+            # "From the CSV" is a VIEW: its buttons are only the labels already in the file,
+            # so nothing could be relabeled to a phase the file lacks. Editing needs a full
+            # set -- the one beside the CSV when there is one, else the built-in phases.
+            key = "beside" if self._review_beside_tax is not None else "builtin"
+            self.review_tax_box.setCurrentIndex(self.review_tax_box.findData(key))
+            switched = (f"  ·  shown under {self.review_tax_box.currentText()} — editing needs a "
+                        "full phase set; pick another in 'show under'")
         if on:
             self._sync_note_field()          # bind the note field to the phase at the playhead
         else:
             self._reset_note_field()
         self._update_review_title()
         self._update_review_buttons()
-        self.status.showMessage("Review editing ON — fix labels, then Save to CSV / Save as…"
+        self.status.showMessage(("Review editing ON — fix labels, then Save to CSV / Save as…" + switched)
                                 if on else "Review editing OFF (read-only)")
 
     def _set_review_editing(self, on):
@@ -157,12 +238,14 @@ class ReviewMixin:
         self.note_edit.setEnabled(on and self.review_schema == "segments")
         self.export_btn.setEnabled(False)
         self.export_all_btn.setEnabled(False)
-        self.labels_btn.setEnabled(False)      # no annotations folder to save a taxonomy into
+        self.labels_btn.setEnabled(on)         # stamps the reviewed CSV's folder with a taxonomy.json
 
     def _update_review_ui(self):
         inrev = self.review_mode
         self.export_btn.setVisible(not inrev)     # export targets the folder layout -> hide in review
         self.export_all_btn.setVisible(not inrev)
+        self.review_tax_lbl.setVisible(inrev)     # "show under" picker: review only (the folder's
+        self.review_tax_box.setVisible(inrev)     # taxonomy.json is authoritative when annotating)
         self.review_edit_chk.setVisible(inrev)    # the review-editing controls take their place
         self.review_save_btn.setVisible(inrev)
         self.review_saveas_btn.setVisible(inrev)
