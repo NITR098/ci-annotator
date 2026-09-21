@@ -3,7 +3,7 @@
 Kept in its own module so any part of the package can import it without pulling in
 the Qt widgets (annotator/__init__ imports those, which would be circular)."""
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 BUILD_DATE = "2026-08-27"
 
 

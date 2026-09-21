@@ -2,6 +2,8 @@
 Merge labels, and the Labels… taxonomy editor."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6 import QtGui, QtWidgets
 from ..core import can_retag, detect_overlaps, merge_adjacent, retag_range
 from ..taxonomy import FALLBACK_COLOR, TAXONOMY_FILENAME
@@ -342,10 +344,19 @@ class EditingMixin:
         """Open the taxonomy editor for this annotations folder; Save writes
         <annot_dir>/taxonomy.json and rebuilds the buttons. Not in review: there is no
         folder to save into (review shows the CSV under whatever taxonomy sits beside it)."""
-        if self.review_mode or not self.videos:
+        if self.review_mode:
+            if not self.review_editable or self.review_csv_path is None:
+                return                   # read-only review never writes beside the CSV
+            per = {}
+            for s, e, lab, *_ in self.segments:
+                per[lab] = per.get(lab, 0) + (int(e) - int(s) + 1)
+            usage = {lab: (1, n) for lab, n in per.items()}
+        elif self.videos:
+            usage = self._label_usage()
+        else:
             return
         self._stop_play()
-        dlg = LabelEditor(self.tax, self._label_usage(), parent=self)
+        dlg = LabelEditor(self.tax, usage, parent=self, library=self.library)
         accepted = dlg.exec() == QtWidgets.QDialog.Accepted
         new_tax = dlg.result_taxonomy() if accepted else None   # read before disposing
         dlg.deleteLater()
@@ -354,12 +365,22 @@ class EditingMixin:
         self._set_taxonomy(new_tax)
 
     def _set_taxonomy(self, tax):
-        """Adopt `tax` for this folder: save it beside the CSVs, rebuild the buttons,
-        refresh the stats (labels now outside the taxonomy stay listed, marked)."""
+        """Adopt `tax`: save it beside the CSVs (beside the reviewed CSV in editable
+        review), remember its colours in the library, rebuild the buttons, refresh the
+        stats (labels now outside the taxonomy stay listed, marked)."""
         old = self.tax.names
-        tax.save(self.annot_dir / TAXONOMY_FILENAME)
-        self._apply_taxonomy(tax)
+        where = Path(self.review_csv_path).parent if self.review_mode else self.annot_dir
+        tax.save(where / TAXONOMY_FILENAME)
+        self.library.remember(tax)
+        if self.review_mode:             # the CSV now HAS a taxonomy beside it
+            self._review_beside_tax = tax
+            self._apply_taxonomy(tax)
+            self._populate_review_picker("beside")
+        else:
+            self._apply_taxonomy(tax)
         self.refresh()
+        if self.library.warning:
+            self.status.showMessage(self.library.warning)
         gone = [n for n in old if n not in tax]
         self.status.showMessage(f"Labels: {', '.join(tax.names)}"
                                 + (f"   (removed: {', '.join(gone)} — their spans are kept)" if gone else ""))

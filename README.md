@@ -54,6 +54,19 @@ as you go, so you can stop and resume anytime.
   one Apply, one Ctrl+Z); the mapping is remembered for the next video. Spans whose
   phase is not in the current taxonomy stay visible (grey, marked in the stats) and
   editable until you fold them in
+- **Label library** — every label you save is remembered app-wide (name → colour), so
+  the same phase gets the same colour everywhere and **Labels…** autocompletes it; and
+  named **presets** ("CI 3-phase") load into any folder with one click. Plain JSON in
+  **`library/` beside the app** — next to `app.py` in a checkout, next to the `.exe` /
+  `.app` in a build — so it is easy to find on any platform and travels with the app
+  folder or the repo (falls back to the OS app-data folder only if that spot is
+  read-only; `CI_ANNOTATOR_DATA_DIR` overrides). **Labels…** shows the folder in use and
+  opens it. A preset is itself a `taxonomy.json`, so it also moves as one file
+- **Review "show under" picker** — a CSV with no `taxonomy.json` beside it is shown
+  under its own labels in their remembered colours (a never-seen name gets its own
+  colour, never grey); or pick a preset / the built-in phases, and every label the CSV
+  carries that is *not* in that set shows grey and marked — the QC view for checking a
+  folded video is fully in the new phases
 - **Two timeline views** — compact Overview bar and per-phase Tracks rows
 - **Non-destructive editing** — drag boundaries (with snap-to-touch + a green
   no-overlap cue), right-click **relabel**, and an **Edit spans…** table for
@@ -93,10 +106,14 @@ annotator/
 ├── __main__.py              # python -m annotator
 ├── core.py                  # pure logic (no Qt/OpenCV): labels, segments <-> frames, CSV I/O
 ├── paths.py                 # asset locations (PyInstaller-frozen aware)
+├── taxonomy.py              # the phase label set: per annotations folder (taxonomy.json)
+├── library.py               # app-level label library: registry + presets (app-data JSON)
 ├── widgets/
 │   ├── timeline.py          # Overview bar (drag edit, snap, contact cue)
 │   ├── track_timeline.py    # per-phase Tracks rows
-│   └── segment_editor.py    # "Edit spans…" numeric table dialog
+│   ├── segment_editor.py    # "Edit spans…" numeric table dialog
+│   ├── label_editor.py      # "Labels…" taxonomy editor (+ presets)
+│   └── merge_dialog.py      # "Merge labels…" mapping table
 └── window/                  # the main window, one mixin per concern
     ├── __init__.py          # Annotator = the mixins + QMainWindow
     ├── ui.py                # layout, timeline pages, shortcuts, stats

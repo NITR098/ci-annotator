@@ -18,6 +18,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
 
 from ..core import ANNOT_DIRNAME, LOG_DIRNAME
+from ..library import Library
 from ..paths import VIDEO_DIR, asset
 from ..taxonomy import DEFAULT as DEFAULT_TAXONOMY
 from .ui import UiMixin
@@ -39,9 +40,12 @@ class Annotator(UiMixin, StorageMixin, PlaybackMixin, EditingMixin,
     # sibling canvas holding the same file can stay coherent instead of clobbering it
     csv_written = QtCore.Signal(str)
 
-    def __init__(self, video_dir: Path = VIDEO_DIR, mode: str = "annotate"):
+    def __init__(self, video_dir: Path = VIDEO_DIR, mode: str = "annotate", library=None):
         super().__init__()
         self.mode = mode
+        # what is remembered ACROSS folders (registry + presets); one Library is shared by
+        # both tabs of the windowed app, a standalone canvas (tests) gets an in-memory one
+        self.library = library if library is not None else Library(None)
         # focusable so per-tab (WidgetWithChildrenShortcut) shortcuts fire only for the active tab
         self.setFocusPolicy(Qt.StrongFocus)
 
@@ -79,6 +83,8 @@ class Annotator(UiMixin, StorageMixin, PlaybackMixin, EditingMixin,
         # CSV under a different taxonomy than the Phase Annotation tab is using.
         self.tax = DEFAULT_TAXONOMY
         self._last_merge = {}        # Merge labels…: {label: target} remembered across videos
+        self._review_beside_tax = None   # Review: the taxonomy.json beside the CSV, if any
+        self._review_csv_tax = None      # Review: the taxonomy derived from the CSV's own labels
         self._build_ui()
         self._shortcuts()
         self.timer = QtCore.QTimer(self)
@@ -125,8 +131,9 @@ class MainWindow(QtWidgets.QMainWindow):
         # keyboard traversal must never park focus on the tab bar: with per-tab shortcuts
         # that would deaden Space/S/E and turn the arrow keys into tab switching
         self.tabs.tabBar().setFocusPolicy(Qt.NoFocus)
-        self.annotate_tab = Annotator(video_dir, mode="annotate")
-        self.review_tab = Annotator(video_dir, mode="review")
+        lib = Library.default()             # shared: a preset saved on one tab is on the other
+        self.annotate_tab = Annotator(video_dir, mode="annotate", library=lib)
+        self.review_tab = Annotator(video_dir, mode="review", library=lib)
         self.tabs.addTab(self.annotate_tab, "Phase Annotation")
         self.tabs.addTab(self.review_tab, "Review")
         self.tabs.currentChanged.connect(self._on_tab_changed)
@@ -137,6 +144,8 @@ class MainWindow(QtWidgets.QMainWindow):
         self.annotate_tab.csv_written.connect(self.review_tab._on_sibling_csv_written)
         self.review_tab.csv_written.connect(self.annotate_tab._on_sibling_csv_written)
         self.annotate_tab.setFocus()
+        if lib.probe():                     # unwritable app-data folder: say so once, carry on
+            self.annotate_tab.status.showMessage(lib.warning)
 
     def canvases(self):
         return [self.tabs.widget(i) for i in range(self.tabs.count())]

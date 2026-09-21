@@ -224,7 +224,7 @@ check("Labels… is disabled in review (no folder to save into)", not w.labels_b
 w.review_edit_chk.setChecked(True)
 w._apply_merge({L0: L1})
 check("merge: allowed in editable review, marks dirty", w.segments[0][2] == L1 and w.review_dirty)
-check("Labels… stays disabled in editable review", not w.labels_btn.isEnabled())
+check("Labels… is enabled in editable review (it stamps the reviewed CSV's folder)", w.labels_btn.isEnabled())
 w.review_edit_chk.setChecked(False); w.review_dirty = False
 w.video_box.activated.emit(0)
 check("left review; Labels… enabled again; folder taxonomy restored",
@@ -280,10 +280,13 @@ check("review canvas starts on the built-in 13", len(r.label_btns) == 13)
 r.open_review(A / "V_L_001.mp4", C / "V_L_001.csv")   # C has taxonomy.json (now 2 labels)
 check("review: a CSV with taxonomy.json beside it shows those buttons",
       [b.text() for b in r.label_btns] == ["1. Phase 2", "2. Phase 3"], str([b.text() for b in r.label_btns]))
-check("review: Labels… button is hidden on the review tab", r.labels_btn.isHidden())
+check("review: Labels… is shown but disabled on the review tab until Edit labels",
+      not r.labels_btn.isHidden() and not r.labels_btn.isEnabled())
 r.review_dirty = False
 r.open_review(A / "V_L_001.mp4", pf)                   # pf sits in A (no taxonomy.json)
-check("review: a CSV without one -> built-in 13", len(r.label_btns) == 13)
+check("review: a CSV without one -> derived from its own labels",
+      r.review_tax_box.currentData() == "csv" and [b.text() for b in r.label_btns] == [f"1. {L0}"],
+      str([b.text() for b in r.label_btns]))
 r.shutdown()
 
 # ================= H. wiring =================

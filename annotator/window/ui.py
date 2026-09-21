@@ -1,13 +1,28 @@
 """Window layout, timeline pages, shortcuts, and the stats refresh."""
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6 import QtGui, QtWidgets
 from PySide6.QtCore import Qt
 from ..core import expand_segments
 from ..paths import asset, LEFT_LOGO, RIGHT_LOGO
-from ..taxonomy import text_color_for
+from ..taxonomy import DEFAULT as DEFAULT_TAXONOMY, TAXONOMY_FILENAME, Taxonomy, text_color_for
 from ..version import version_label
 from ..widgets import Timeline, TrackTimeline
+
+
+class _RefreshingCombo(QtWidgets.QComboBox):
+    """A combo that rebuilds its items right before the popup opens -- so presets saved on
+    the other tab (same Library) appear without a signal round-trip between canvases."""
+
+    def __init__(self, before_popup):
+        super().__init__()
+        self._before_popup = before_popup
+
+    def showPopup(self):
+        self._before_popup()
+        super().showPopup()
 
 
 class UiMixin:
@@ -38,6 +53,17 @@ class UiMixin:
                                    "reorder, recolour. Saved to <annotations folder>/taxonomy.json; "
                                    "a folder without one uses the built-in phases.")
         self.labels_btn.clicked.connect(self._edit_labels)
+        # Review only: which label set to show the open CSV under (beside-the-CSV / derived
+        # from it / built-in / a preset). Under a set the CSV does not fully match, the
+        # stragglers paint grey and are marked -- the migration QC view.
+        self.review_tax_lbl = QtWidgets.QLabel("show under:")
+        self.review_tax_box = _RefreshingCombo(lambda: self._populate_review_picker())
+        self.review_tax_box.setMinimumWidth(220)
+        self.review_tax_box.setToolTip("Which phase set to show this CSV under. Labels the CSV "
+                                       "carries that are not in the chosen set show grey and are "
+                                       "marked '(not in taxonomy)' in the stats.")
+        self.review_tax_box.currentIndexChanged.connect(self._on_review_tax_changed)
+        self.review_tax_lbl.hide(); self.review_tax_box.hide()   # shown while reviewing
         self.video_box = QtWidgets.QComboBox()
         self.video_box.setMinimumWidth(420)
         self.video_box.currentIndexChanged.connect(self.open_video)
@@ -51,6 +77,8 @@ class UiMixin:
         top.addWidget(self.folder_btn)
         top.addWidget(self.annot_btn)
         top.addWidget(self.labels_btn)
+        top.addWidget(self.review_tax_lbl)
+        top.addWidget(self.review_tax_box)
         top.addWidget(self._videos_lbl)
         top.addWidget(self.video_box, 1)
         top.addWidget(self.prev_vid)
@@ -313,10 +341,15 @@ class UiMixin:
         folder/videos picker and the folder-export buttons and turns Review… into its
         'Open video + labels…' entry point."""
         if self.mode == "review":
-            for wdg in (self.folder_btn, self.annot_btn, self.labels_btn, self._videos_lbl,
-                        self.video_box, self.prev_vid, self.next_vid, self.done_lbl,
+            for wdg in (self.folder_btn, self.annot_btn, self._videos_lbl, self.video_box,
+                        self.prev_vid, self.next_vid, self.done_lbl,
                         self.export_btn, self.export_all_btn):
-                wdg.hide()             # no folder to define labels for (taxonomy comes from beside the CSV)
+                wdg.hide()
+            # Labels… stays on the Review tab: with "Edit labels" on it stamps the reviewed
+            # CSV's folder with a taxonomy.json (off until then -- nothing is open yet)
+            self.labels_btn.setEnabled(False)
+            self.labels_btn.setToolTip("Define the phases for the reviewed CSV's folder — saved "
+                                       "beside it as taxonomy.json. Tick 'Edit labels' first.")
             self._top_spacer.show()    # keep the right logo flush right without the videos dropdown
             self.review_btn.setText("Open video + labels…")
             self.review_btn.setToolTip("Open a video + labels CSV to review (and optionally edit)")
@@ -365,6 +398,14 @@ class UiMixin:
         self.tax = tax
         self._rebuild_label_buttons()
         self._set_tl_state()
+
+    def _load_folder_taxonomy(self, folder):
+        """Adopt <folder>/taxonomy.json (the built-in phases when there is none), and let
+        the library remember any label set found, so its colours are known everywhere."""
+        tax = Taxonomy.load(Path(folder) / TAXONOMY_FILENAME)
+        if tax is not DEFAULT_TAXONOMY:
+            self.library.remember(tax)
+        self._apply_taxonomy(tax)
 
     def _style_label_buttons(self):
         for i, b in enumerate(self.label_btns):

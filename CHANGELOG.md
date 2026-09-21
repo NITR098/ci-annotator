@@ -4,6 +4,55 @@ All notable changes to the CI Phase Annotator. Versions are git tags on `main`.
 
 ---
 
+## [1.6.0] — 2026-08-27
+
+An app-level label library, so label definitions are remembered across annotations
+folders, and a Review pane that can show any CSV under any label set.
+
+### Added
+
+- **Label library** (`annotator/library.py`) — plain JSON in **`library/` beside the
+  app**: next to `app.py` in a checkout, next to the `.exe` / the `.app` bundle in a
+  build (never *inside* the bundle — a one-file build extracts to a temp folder on every
+  launch). Easy to find on any platform, and it travels with the app folder or the repo.
+  Falls back to the OS app-data folder (`~/Library/Application Support/BAGL/CI Phase
+  Annotator/`) only when the app sits somewhere read-only (`/Applications`, `Program
+  Files`); `CI_ANNOTATOR_DATA_DIR` overrides both. *Labels…* shows the folder in use and
+  has an *Open folder* button:
+  - a **registry** of every label ever saved, name → colour. It fills itself: saving in
+    *Labels…* or opening any folder that has a `taxonomy.json` records its labels. So the
+    same phase name gets the same colour in every folder, and *Labels…* autocompletes
+    names and brings their colour along (never over a colour you picked yourself);
+  - named **presets**, each stored as a `taxonomy.json` with a display name. *Labels…*
+    gains **Load preset ▾** (presets · *Import taxonomy.json…* · *Delete preset*) and
+    **Save as preset…**. Because a preset *is* a `taxonomy.json`, moving one to another
+    machine is copying one file, and any folder's file can be imported.
+
+  The folder's own `taxonomy.json` stays authoritative for that folder; the library is
+  memory and reuse, never a silent override. It never blocks annotation: an unwritable
+  or missing app-data folder degrades to an in-memory library with one warning at
+  launch. Constructing the app never touches the disk; the folder is created on the
+  first save.
+
+- **Review resolves what to show a CSV under**, in order: the `taxonomy.json` beside it;
+  else a set **derived from the CSV's own labels** in first-appearance order, coloured
+  from the registry — a name the registry has never seen gets its own palette colour,
+  never grey, because in Review every phase must be visible (a model's `0/1/2` too);
+  else the built-in phases. Before, anything without a `taxonomy.json` beside it fell
+  back to the built-in 13, which mislabelled a 3-phase CSV and greyed out a model's.
+
+- **Review "show under" picker** — *Beside the CSV* · *From the CSV's own labels* ·
+  *Built-in 13* · each preset. Under a set the CSV does not fully match, every straggler
+  paints grey, is marked *(not in taxonomy)* in the stats and gets its own Tracks row, and
+  the status bar names them — the QC view for "is this video fully folded into the new
+  phases?". The list refreshes when opened, so a preset saved on the Phase Annotation tab
+  is there at once (both tabs share one library).
+
+- **Labels… in editable review** stamps the reviewed CSV's folder with a `taxonomy.json`
+  (off while read-only; nothing is ever written in read-only review).
+
+---
+
 ## [1.5.0] — 2026-08-27
 
 An editable phase taxonomy, so a label set can be defined in the GUI and an existing
