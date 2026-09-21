@@ -19,6 +19,7 @@ from PySide6.QtCore import Qt
 
 from ..core import ANNOT_DIRNAME, LOG_DIRNAME
 from ..paths import VIDEO_DIR, asset
+from ..taxonomy import DEFAULT as DEFAULT_TAXONOMY
 from .ui import UiMixin
 from .storage import StorageMixin
 from .playback import PlaybackMixin
@@ -73,6 +74,11 @@ class Annotator(UiMixin, StorageMixin, PlaybackMixin, EditingMixin,
         self._play_dir = 1           # playback direction: +1 forward, -1 reverse
         self._note_seg = None        # segment the Note field is bound to (edits it); None = staging next mark
         self._undo = None            # one-level snapshot: (segments, pending, description)
+        # the label set in force: per annotations folder (<annot_dir>/taxonomy.json), the
+        # built-in 13 when the folder has none. Per canvas, so the Review tab can show a
+        # CSV under a different taxonomy than the Phase Annotation tab is using.
+        self.tax = DEFAULT_TAXONOMY
+        self._last_merge = {}        # Merge labels…: {label: target} remembered across videos
         self._build_ui()
         self._shortcuts()
         self.timer = QtCore.QTimer(self)

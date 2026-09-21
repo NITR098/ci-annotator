@@ -45,7 +45,15 @@ as you go, so you can stop and resume anytime.
 - **Redirectable annotations folder** (`Annotations…`) — redo or correct an
   earlier annotation pass in a separate folder, copying the existing CSVs in or
   starting fresh; the originals are never touched
-- **13-label phase taxonomy** (editable in `annotator/core.py`), hotkeys `1`–`9`
+- **Editable phase taxonomy, per annotations folder** — **Labels…** defines the
+  phases (name, colour, order) and saves them to `<annotations folder>/taxonomy.json`;
+  a folder without one uses the built-in 13. Hotkeys `1`–`9` follow the order. So one
+  video folder can carry a 13-label pass in `annotations/` and a 3-phase pass in
+  another folder, and switching folders switches the buttons
+- **Merge labels…** — per video, map every phase to the phase it becomes (one table,
+  one Apply, one Ctrl+Z); the mapping is remembered for the next video. Spans whose
+  phase is not in the current taxonomy stay visible (grey, marked in the stats) and
+  editable until you fold them in
 - **Two timeline views** — compact Overview bar and per-phase Tracks rows
 - **Non-destructive editing** — drag boundaries (with snap-to-touch + a green
   no-overlap cue), right-click **relabel**, and an **Edit spans…** table for

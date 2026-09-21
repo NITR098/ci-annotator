@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from PySide6 import QtCore, QtGui, QtWidgets
 from PySide6.QtCore import Qt
-from ..core import LABEL_NAMES, LABEL_COLOR, UNLABELED
+from ..core import UNLABELED
+from ..taxonomy import DEFAULT as DEFAULT_TAXONOMY
 
 # ------------------------------------------------- per-phase track timeline
 class TrackTimeline(QtWidgets.QWidget):
@@ -31,19 +32,23 @@ class TrackTimeline(QtWidgets.QWidget):
         self.cur = 0
         self.pending = None
         self.editable = True             # gated by the lock checkbox / review mode
+        self.tax = DEFAULT_TAXONOMY      # colours + row order come from the canvas's taxonomy
         self._press = None               # press/drag state; see mousePressEvent
         self._contacts = []              # seam x-positions flagging a clean touch during a drag
         self.rows: list[str] = []        # labels in use, taxonomy order
 
-    def set_state(self, nframes, segments, cur, pending):
+    def set_state(self, nframes, segments, cur, pending, tax=None):
         self.nframes = max(1, nframes)
         self.segments = segments
         self.cur = cur
         self.pending = pending
+        if tax is not None:
+            self.tax = tax
         used = {s[2] for s in segments}
-        rows = [n for n in LABEL_NAMES if n in used]
-        # legacy labels from old CSVs that aren't in the current taxonomy: append
-        rows += [l for l in dict.fromkeys(s[2] for s in segments) if l not in LABEL_NAMES]
+        rows = [n for n in self.tax.names if n in used]
+        # labels outside the current taxonomy (an old CSV, or a pass mid-way through a
+        # relabel to a new label set): append, so nothing in the file is ever hidden
+        rows += [l for l in dict.fromkeys(s[2] for s in segments) if l not in self.tax]
         if rows != self.rows:
             self.rows = rows
             self.setMinimumHeight(max(1, len(rows)) * self.ROW_H)  # drives the scrollbar
@@ -167,7 +172,7 @@ class TrackTimeline(QtWidgets.QWidget):
             p.setPen(QtGui.QPen(QtGui.QColor("#d0d8dc"), 1))               # row separator
             p.drawLine(0, y + self.ROW_H - 1, w, y + self.ROW_H - 1)
             p.fillRect(6, y + (self.ROW_H - 10) // 2, 10, 10,              # colour chip
-                       QtGui.QColor(LABEL_COLOR.get(lab, "#888888")))
+                       QtGui.QColor(self.tax.color(lab)))
             p.setPen(QtGui.QPen(QtGui.QColor("#22333a")))
             p.drawText(20, y, self.GUTTER - 24, self.ROW_H, Qt.AlignVCenter | Qt.AlignLeft, lab)
             for s, e, l, *_ in self.segments:                              # this row's segments
@@ -175,7 +180,7 @@ class TrackTimeline(QtWidgets.QWidget):
                     continue
                 x0, x1 = self._x(int(s)), self._x(int(e) + 1)
                 p.fillRect(x0, y + 3, max(1, x1 - x0), self.ROW_H - 7,
-                           QtGui.QColor(LABEL_COLOR.get(lab, "#888888")))
+                           QtGui.QColor(self.tax.color(lab)))
         if self.pending is not None:                                       # pending start marker
             x = self._x(self.pending)
             p.setPen(QtGui.QPen(QtGui.QColor("#111111"), 1, Qt.DashLine))

@@ -5,7 +5,7 @@ import cv2
 
 from PySide6 import QtGui
 from PySide6.QtCore import Qt
-from ..core import LABEL_COLOR, detect_overlaps, expand_segments
+from ..core import detect_overlaps, expand_segments
 
 
 class PlaybackMixin:
@@ -156,10 +156,9 @@ class PlaybackMixin:
             return
         lab = self._phase_at(self.cur)
         if lab:
-            color = LABEL_COLOR.get(lab, "#333333")
             self.banner.setText(f"▶  {lab}")
-            self.banner.setStyleSheet(f"background:{color};color:white;font-weight:bold;"
-                                      f"font-size:15px;padding:5px;border-radius:5px;")
+            self.banner.setStyleSheet(f"background:{self.tax.color(lab)};color:{self.tax.text_color(lab)};"
+                                      f"font-weight:bold;font-size:15px;padding:5px;border-radius:5px;")
         else:
             self.banner.setText("—  unlabeled  —")
             self.banner.setStyleSheet("background:rgba(16,36,43,210);color:#dfe7ea;font-weight:bold;"

@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from PySide6 import QtWidgets
 from PySide6.QtCore import Qt
-from ..core import LABEL_NAMES, detect_overlaps, merge_adjacent
+from ..core import detect_overlaps, merge_adjacent
+from ..taxonomy import DEFAULT as DEFAULT_TAXONOMY
 
 # ------------------------------------------------- numeric span table editor
 class SegmentEditor(QtWidgets.QDialog):
@@ -12,11 +13,14 @@ class SegmentEditor(QtWidgets.QDialog):
     timeline is too fiddly (e.g. trimming a few-frame overlap). Edits a COPY; the
     caller reads `result_segments()` only after the dialog is accepted."""
 
-    def __init__(self, segments, nframes, fps, parent=None, default_start=0):
+    def __init__(self, segments, nframes, fps, parent=None, default_start=0, label_names=None):
         super().__init__(parent)
         self.setWindowTitle("Edit phase spans")
         self.nframes = max(1, int(nframes))
         self.fps = fps
+        # the phase dropdown follows the canvas's taxonomy (a redirected annotations
+        # folder can carry its own); the built-in default when none is given
+        self.label_names = list(label_names) if label_names else DEFAULT_TAXONOMY.names
         self._default_start = max(0, min(self.nframes - 1, int(default_start)))
         self.setMinimumSize(580, 420)
 
@@ -68,8 +72,8 @@ class SegmentEditor(QtWidgets.QDialog):
         r = self.table.rowCount()
         self.table.insertRow(r)
         combo = QtWidgets.QComboBox()
-        combo.addItems(LABEL_NAMES)
-        if label not in LABEL_NAMES:
+        combo.addItems(self.label_names)
+        if label not in self.label_names:
             combo.insertItem(0, label)      # keep a legacy/unknown label rather than silently rebrand it
         combo.setCurrentText(label)
         self.table.setCellWidget(r, 0, combo)
@@ -93,7 +97,7 @@ class SegmentEditor(QtWidgets.QDialog):
         upd_sec()
 
     def _add_blank_row(self):
-        self._add_row(self._default_start, self._default_start, LABEL_NAMES[0], "")
+        self._add_row(self._default_start, self._default_start, self.label_names[0], "")
         self.table.scrollToBottom()
         self._refresh_status()
 
