@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6 import QtGui, QtWidgets
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from ..core import expand_segments
 from ..paths import asset, LEFT_LOGO, RIGHT_LOGO
 from ..taxonomy import DEFAULT as DEFAULT_TAXONOMY, TAXONOMY_FILENAME, Taxonomy, text_color_for
@@ -23,6 +23,40 @@ class _RefreshingCombo(QtWidgets.QComboBox):
     def showPopup(self):
         self._before_popup()
         super().showPopup()
+
+
+class _PathLabel(QtWidgets.QLabel):
+    """A one-line path that elides in the MIDDLE when its row runs out of room, so the
+    drive and the folder's own name stay readable; the full path is in the tooltip.
+    Sized by the full path but able to shrink to nothing, so a long path never widens
+    the window."""
+
+    def __init__(self):
+        super().__init__()
+        self._full = ""
+
+    def set_path(self, text: str):
+        self._full = text
+        self.setToolTip(text)
+        self.updateGeometry()          # the size hint follows the full path
+        self._elide()
+
+    def path(self) -> str:
+        return self._full
+
+    def sizeHint(self):
+        fm = self.fontMetrics()
+        return QSize(fm.horizontalAdvance(self._full) + 2, fm.height())
+
+    def minimumSizeHint(self):
+        return QSize(0, self.fontMetrics().height())
+
+    def resizeEvent(self, ev):
+        super().resizeEvent(ev)
+        self._elide()
+
+    def _elide(self):
+        self.setText(self.fontMetrics().elidedText(self._full, Qt.ElideMiddle, self.width()))
 
 
 class UiMixin:
@@ -321,16 +355,42 @@ class UiMixin:
         self.tl_stack.setFixedHeight(self.OVERVIEW_VIEW_H)   # grows on the Tracks page
         self._apply_timeline_editable()    # sync both views to the default lock state
         root.addWidget(self.tl_stack)
+        # where this canvas reads from and saves to, kept on screen: status messages come
+        # and go, so the open folder used to be visible only right after picking it.
+        # Two lines, the paths starting in one column; filled by _update_folder_bar
+        # (annotate: video + annotations folder; review: the reviewed video's folder + its
+        # labels CSV).
+        folders = QtWidgets.QGridLayout()
+        folders.setContentsMargins(6, 0, 2, 0)    # 6 = where QStatusBar starts its message text
+        folders.setHorizontalSpacing(6)
+        folders.setVerticalSpacing(0)
+        self.video_dir_cap = QtWidgets.QLabel("Video folder:")
+        self.video_dir_path = _PathLabel()
+        self.annot_dir_cap = QtWidgets.QLabel("Annotations folder:")
+        self.annot_dir_path = _PathLabel()
+        for cap in (self.video_dir_cap, self.annot_dir_cap):
+            cap.setStyleSheet("color:#6b7c84;")
+        folders.addWidget(self.video_dir_cap, 0, 0)
+        folders.addWidget(self.video_dir_path, 0, 1)
+        folders.addWidget(self.annot_dir_cap, 1, 0)
+        folders.addWidget(self.annot_dir_path, 1, 1)
+        folders.setColumnStretch(1, 1)
         # a standalone status bar (the canvas is a plain QWidget, not a QMainWindow)
         self.status = QtWidgets.QStatusBar()
         self.status.setSizeGripEnabled(False)
         # permanent widgets sit at the RIGHT end, so the version parks in the window's
         # bottom-right corner and status messages never push it around
         self.status.addPermanentWidget(self.version_lbl)
-        root.addWidget(self.status)
+        # folder lines + status bar as one gap-free block: the second folder line then
+        # still fits the laptop height budget (tracks_test)
+        bottom = QtWidgets.QVBoxLayout()
+        bottom.setSpacing(0)
+        bottom.addLayout(folders)
+        bottom.addWidget(self.status)
+        root.addLayout(bottom)
         self.set_active_label(0)
         self._apply_mode()
-        self._update_annot_ui()    # initial annotations-folder tooltip
+        self._update_annot_ui()    # initial annotations-folder tooltip + folder line
 
     OVERVIEW_VIEW_H = 46               # Overview bar height
     TRACKS_VIEW_H = 110                # Tracks page viewport (~4 rows); scrolls beyond that
@@ -355,6 +415,23 @@ class UiMixin:
             self.review_btn.setToolTip("Open a video + labels CSV to review (and optionally edit)")
         else:
             self.review_btn.hide()             # Review is its own tab in the windowed app
+
+    def _update_folder_bar(self):
+        """Fill the folder lines under the timeline: the video folder, with the annotations
+        folder under it, when annotating; the reviewed video's folder and its labels CSV
+        in review (dashes until something is open)."""
+        if not hasattr(self, "video_dir_path"):
+            return
+        if self.review_mode:
+            video, labels = self.review_video_path.parent, self.review_csv_path
+        elif self.mode == "review":            # the Review tab before anything is opened
+            video = labels = None
+        else:
+            video, labels = self.video_dir, self.annot_dir
+        reviewing = self.review_mode or self.mode == "review"
+        self.annot_dir_cap.setText("Labels CSV:" if reviewing else "Annotations folder:")
+        self.video_dir_path.set_path(str(video) if video else "—")
+        self.annot_dir_path.set_path(str(labels) if labels else "—")
 
     def _switch_timeline_page(self, idx):
         self.tl_stack.setCurrentIndex(idx)
