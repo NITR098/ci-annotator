@@ -207,6 +207,12 @@ dlg.set_target("Electrode Loading", "Phase 2")
 check("dialog: mapping() returns only the changed rows",
       dlg.mapping() == {L0: "Phase 1", L1: "Phase 1", "Electrode Loading": "Phase 2"}, str(dlg.mapping()))
 dlg.deleteLater()
+# folding a whole pass lists every change: the status line must wrap, not widen the dialog
+many = {f"legacy phase number {i}": 10 for i in range(12)}
+wide = MergeDialog(many, ["coarse"], {k: "coarse" for k in many}, parent=w)
+check("dialog: a long change list wraps instead of widening the dialog",
+      wide.minimumSizeHint().width() < 900, str(wide.minimumSizeHint().width()))
+wide.deleteLater()
 
 # gates
 w.lock_chk.setChecked(True)

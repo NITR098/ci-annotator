@@ -60,6 +60,7 @@ class MergeDialog(QtWidgets.QDialog):
             self._combos[label] = combo
 
         self.status_lbl = QtWidgets.QLabel("")
+        self.status_lbl.setWordWrap(True)         # folding a whole pass lists every change
         v.addWidget(self.status_lbl)
         bb = QtWidgets.QDialogButtonBox(
             QtWidgets.QDialogButtonBox.Apply | QtWidgets.QDialogButtonBox.Cancel)

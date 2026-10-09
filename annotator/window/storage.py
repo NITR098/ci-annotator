@@ -206,13 +206,15 @@ class StorageMixin:
         for i, p in enumerate(self.videos):
             self.video_box.setItemText(i, ("● " if self._has_annot(p) else "○ ") + p.name)
         self.video_box.blockSignals(False)
-        self.status.showMessage(f"Annotations folder: {new_dir}"
-                                + (f"  ({copied} CSV(s) copied in)" if copied else ""))
+        # no status echo of the path: the folder line under the timeline shows it and the
+        # log line below records the switch (+ copies) -- just drop any now-stale message
+        self.status.clearMessage()
         self._log(f"annotations folder -> {new_dir}  (was {old})"
                   + (f"  [{copied} CSV(s) copied in]" if copied else ""))
 
     def _update_annot_ui(self):
-        """Reflect the active annotations folder on its button (tooltip + marker)."""
+        """Reflect the active folders on the Annotations… button (tooltip + marker) and
+        in the folder line under the timeline."""
         if not hasattr(self, "annot_btn"):
             return
         self.annot_btn.setText("Annotations*…" if self._annot_custom else "Annotations…")
@@ -220,6 +222,7 @@ class StorageMixin:
                                   f"{self.annot_dir}"
                                   + ("" if not self._annot_custom else
                                      "\n(redirected — the video folder's own annotations/ is untouched)"))
+        self._update_folder_bar()
 
     def _step_video(self, d):
         if self.videos:
@@ -254,6 +257,7 @@ class StorageMixin:
             self._update_review_ui()          # hide the review-editing bar
             # back to the folder's own label set (review may have shown the CSV's)
             self._load_folder_taxonomy(self.annot_dir)
+            self._update_folder_bar()         # ...and the folder's own paths
         # Require an export before switching away from a video with unexported labels.
         if self._loaded and idx != self.loaded_idx and self.segments and not self.exported:
             self.video_box.blockSignals(True)

@@ -83,6 +83,7 @@ class ReviewMixin:
         self._apply_timeline_editable()   # review + not editable -> no drag
         self._update_review_ui()
         self._update_review_title()
+        self._update_folder_bar()
         self.slider.setRange(0, max(0, self.nframes - 1))
         timing_ok = self._probe_last_frame()    # same timing sanity check as the annotate tab
         self.show_frame(0)
@@ -367,6 +368,7 @@ class ReviewMixin:
         self.review_dirty = False
         self._review_csv_stale = False               # our content IS the file now
         self._update_review_title()
+        self._update_folder_bar()
         self._update_review_buttons()
         self.status.showMessage(f"Saved edited labels -> {path}")
         self.csv_written.emit(str(path))             # let a sibling tab holding this file adopt it
