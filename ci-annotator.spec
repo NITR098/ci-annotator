@@ -1,7 +1,10 @@
 # -*- mode: python ; coding: utf-8 -*-
 # PyInstaller build spec for the CI Phase Annotator (cross-platform).
 #
-#   Build:   pyinstaller ci-annotator.spec
+#   Build:   conda activate ci-annot          (the pip-only env from the README, ACTIVATED)
+#            pyinstaller --clean ci-annotator.spec
+#            -- never from a conda env whose numpy is the MKL build (e.g. a torch env):
+#            the exe then fails at start-up importing numpy. README §4 has the details.
 #   Result:  Windows -> dist\CI-Phase-Annotator.exe   (single file, no console)
 #            macOS   -> dist/CI-Phase-Annotator.app   (application bundle)
 #            Linux   -> dist/CI-Phase-Annotator       (single ELF executable)

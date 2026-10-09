@@ -4,6 +4,45 @@ All notable changes to the CI Phase Annotator. Versions are git tags on `main`.
 
 ---
 
+## [1.6.1] — 2026-10-09
+
+The open folders on screen, a clean-build procedure for the standalone app, and the
+report brought up to date.
+
+### Added
+
+- **The open folders stay on screen**, in two lines under the timeline, on both tabs,
+  the paths starting in one column. *Phase Annotation* shows the video folder with the
+  annotations folder under it (following *Folder…* and *Annotations…*); *Review* shows
+  the reviewed video's folder with its labels CSV under it (following *Save as…*).
+  Before, the annotations folder appeared only as a status message right after it was
+  chosen, gone with the next message, and the video folder appeared nowhere. A path too
+  long for the window is shortened in the middle, keeping the drive and the folder's
+  own name; hover for the full path. The status bar sits directly under the two lines,
+  so the window still fits the laptop height budget.
+
+### Changed
+
+- **Choosing an annotations folder no longer echoes its path in the status bar** — the
+  folder lines show it. The action log still records the switch and how many CSVs were
+  copied in.
+- **A clean build of the standalone app is documented** (README §4, the report, and the
+  head of `ci-annotator.spec`): build in the pip-only `ci-annot` env, activated, with
+  `pyinstaller --clean`, the app closed — plus what each failure looks like. Two of those
+  failures were real: an exe built from a `torch` env died with `No module named
+  'PySide6'` (a `build/` cache from before PySide6 was installed) and, behind it, `DLL
+  load failed while importing _multiarray_umath` (conda's MKL numpy cannot be bundled).
+- **The report covers every release through 1.6.1**, with new screenshots taken from a
+  synthetic demo video and a version-by-version history.
+
+### Fixed
+
+- **Merge labels… no longer grows wider than the screen.** Its status line lists every
+  change and did not wrap, so folding a whole 13-label pass widened the dialog to about
+  1,700 px; the line now wraps.
+
+---
+
 ## [1.6.0] — 2026-08-27
 
 An app-level label library, so label definitions are remembered across annotations
@@ -184,6 +223,9 @@ Frame-coverage integrity. Prompted by an audit that found 364 unlabeled frames a
 - **fps is shown at full precision** (29.9721, not 29.97). The dataset's declared rates
   span 29.9700–30.001 per file, and two decimals hid exactly the variation that caused
   the frame-index drift documented in `ci-video-processing/video_analysis.ipynb` §2.5.
+- **The version moved off the video** to the window's bottom-right corner, in the status
+  bar, where it no longer overlays the frame and status messages cannot displace it.
+  *(Recorded in 1.6.1; shipped in 1.3.0.)*
 
 ---
 

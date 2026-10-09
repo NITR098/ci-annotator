@@ -4,25 +4,28 @@ A desktop app to label cochlear-implant surgery **phases** on video and export
 per-frame CSV labels, ready to feed a phase-recognition model. Built with
 **PySide6 (Qt)** + OpenCV.
 
-![The CI Phase Annotator interface (standalone Windows build)](assets/app_screenshot.png)
+![The Phase Annotation tab: a fully labeled synthetic demo video, with the open video and annotations folders under the timeline](assets/app_screenshot.png)
 
 The window has two tabs — **Phase Annotation** (folder-based labeling) and
 **Review** (open any video + labels CSV to check and optionally fix) — each an
 independent workspace with its own video, timeline, and state.
 
-![The Review tab](assets/review_tab_screenshot.png)
+![The Review tab: a model's per-frame CSV shown under its own labels, with the video folder and the labels CSV under the timeline](assets/review_tab_screenshot.png)
 
 **Full user guide:** the annotation workflow, timeline editing, review mode,
-phase taxonomy, keyboard shortcuts, and CSV file formats are all documented in
+phase taxonomy, keyboard shortcuts, CSV file formats, and the standalone build are
+documented, with screenshots and a version-by-version history, in
 [`ci-annotator-report/report.pdf`](ci-annotator-report/report.pdf).
-Release history is in [`CHANGELOG.md`](CHANGELOG.md).
+Detailed release notes for every version are in [`CHANGELOG.md`](CHANGELOG.md).
+(The screenshots use a synthetic demo video, never surgical footage.)
 
 ## 1. Quick start
 
-One-time environment (its own conda env, so the GUI packages stay isolated):
+One-time environment (its own conda env, so the GUI packages stay isolated — it is
+also the environment the standalone app is built from, §4):
 
 ```bash
-conda create -n ci-annot python=3.11 -y
+conda create -n ci-annot python=3.12 -y
 conda activate ci-annot
 cd path/to/ci-annotator
 pip install -r requirements.txt
@@ -42,6 +45,9 @@ as you go, so you can stop and resume anytime.
 ## 2. Features at a glance
 
 - **Tabbed workspace** — independent **Phase Annotation** and **Review** tabs
+- **Open folders always shown** — two lines under the timeline name the video folder
+  and, under it, the annotations folder (in Review: the reviewed video's folder and its
+  labels CSV); hover a shortened path for the full one
 - **Redirectable annotations folder** (`Annotations…`) — redo or correct an
   earlier annotation pass in a separate folder, copying the existing CSVs in or
   starting fresh; the originals are never touched
@@ -108,6 +114,7 @@ annotator/
 ├── paths.py                 # asset locations (PyInstaller-frozen aware)
 ├── taxonomy.py              # the phase label set: per annotations folder (taxonomy.json)
 ├── library.py               # app-level label library: registry + presets (app-data JSON)
+├── version.py               # the version + build date shown bottom-right
 ├── widgets/
 │   ├── timeline.py          # Overview bar (drag edit, snap, contact cue)
 │   ├── track_timeline.py    # per-phase Tracks rows
@@ -134,25 +141,56 @@ its own. The `tests/` suites drive the real widgets offscreen
 ## 4. Build a standalone app (Windows / macOS / Linux)
 
 To hand the tool to someone without a Python environment, bundle it with
-**PyInstaller** — the build is declared in `ci-annotator.spec`:
+**PyInstaller** — the build is declared in `ci-annotator.spec`.
+
+### Clean build
+
+Build from the dedicated `ci-annot` environment of §1 (pip packages only), with the
+environment **activated**, and let PyInstaller start from a clean cache every time:
 
 ```bash
 conda activate ci-annot
-pip install pyinstaller
-pyinstaller ci-annotator.spec
+pip install -r requirements.txt pyinstaller    # once, and again after requirements change
+pyinstaller --clean ci-annotator.spec
 ```
 
 | Platform | Output |
 |----------|--------|
-| Windows  | `dist\CI-Phase-Annotator.exe` (single file) |
+| Windows  | `dist\CI-Phase-Annotator.exe` (single file, ~100 MB) |
 | macOS    | `dist/CI-Phase-Annotator.app` (app bundle)  |
 | Linux    | `dist/CI-Phase-Annotator` (single binary)   |
+
+Then launch the result and check that the *CI Phase Annotator* window opens. A healthy
+build log has no `could not resolve` warnings, and
+`build/ci-annotator/warn-ci-annotator.txt` has no `missing module named PySide6`
+(nor `numpy`, `cv2`).
+
+Why each step matters:
+
+- **The dedicated env, not a data-science one.** A conda env built around PyTorch or
+  similar usually carries conda's MKL build of numpy, often layered over a pip install.
+  `python app.py` runs fine there, but PyInstaller cannot follow numpy's BLAS
+  forwarders into MKL (`libcblas.dll` → `mkl_rt.*.dll`), nor the MKL DLLs that load
+  at run time, so the exe dies at start-up. The pip wheel of numpy carries its own
+  OpenBLAS, which bundles cleanly (and keeps hundreds of MB of MKL out of the exe).
+- **`--clean`.** PyInstaller reuses the analysis cached in `build/` until your code or
+  the spec changes; installing a package does **not** invalidate it. A first build run
+  before PySide6 was installed keeps producing an exe without PySide6.
+- **Activated, not just its interpreter.** Conda's Python finds some DLLs (e.g.
+  `ffi.dll` for `ctypes`) in the env's `Library\bin`, which is on `PATH` only once the
+  env is activated.
+- **Close the app first.** Windows locks a running exe, so the last build step fails.
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| The exe shows *Unhandled exception in script* … `No module named 'PySide6'` | a stale `build/` cache from before PySide6 was installed, or an env without it | `pyinstaller --clean ci-annotator.spec` in `ci-annot` |
+| The exe shows … `DLL load failed while importing _multiarray_umath` | numpy is conda's MKL build | build in the pip-only `ci-annot` env |
+| The build ends with `PermissionError: [WinError 5] Access is denied` on `dist\CI-Phase-Annotator.exe` | the old exe is still running | close it and build again |
 
 PyInstaller is **not a cross-compiler** — build on the OS (and, for Macs, the chip)
 you are targeting. On macOS the unsigned `.app` is blocked by Gatekeeper on first
 launch: right-click → **Open**, or clear the quarantine flag once with
-`xattr -dr com.apple.quarantine dist/CI-Phase-Annotator.app`. To rebuild from
-scratch, delete `build/` and `dist/` first.
+`xattr -dr com.apple.quarantine dist/CI-Phase-Annotator.app`.
 
 ## 5. Acknowledgment
 

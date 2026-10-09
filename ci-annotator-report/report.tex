@@ -21,9 +21,16 @@
 \captionsetup{font=small,labelfont={bf,color=cidark}}
 \setlist{nosep,leftmargin=1.4em}
 \lstset{basicstyle=\ttfamily\small,backgroundcolor=\color{lgray},frame=single,
-  rulecolor=\color{gline},breaklines=true,columns=fullflexible,
+  rulecolor=\color{gline},breaklines=true,columns=fullflexible,keepspaces=true,
   xleftmargin=6pt,framexleftmargin=6pt,aboveskip=6pt,belowskip=6pt}
+% screenshots float to the top/bottom of a page instead of leaving half-empty pages
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}
 \newcommand{\code}[1]{\texttt{#1}}
+\setlength{\emergencystretch}{3em}   % long file paths: loosen a line rather than overflow it
+\newcommand{\version}[2]{\subsection*{#1 \quad{\normalfont\small\color{citeal}#2}}}
 
 \begin{document}
 
@@ -31,7 +38,8 @@
 \begin{center}
   \includegraphics[width=2.1cm]{logo.png}\\[5pt]
   {\LARGE\bfseries\color{cidark} CI Phase Annotator}\\[3pt]
-  {\large\color{citeal} Design \& Operation Report}\\[7pt]
+  {\large\color{citeal} Design \& Operation Report}\\[3pt]
+  {\small\color{cidark} Version 1.6.1}\\[7pt]
   Ehsan Khodapanah Aghdam \quad\textbullet\quad Vanderbilt University \quad\textbullet\quad \today
 \end{center}
 \vspace{2pt}
@@ -44,10 +52,13 @@ application for labelling the surgical phases of cochlear-implant (CI) videos an
 exporting per-frame labels for machine learning. It is built with
 \textbf{PySide6 (Qt)} for the interface and \textbf{OpenCV} for video decoding.
 The annotator reads the standardized videos produced by the project's renaming
-tool, lets the user mark phase segments on a timeline and adjust them by dragging,
-checks the phases for overlap, and writes CSV label files; a review mode replays a
-labelled video with a phase banner for quality control. This report documents how
-the application is designed and how it is used.
+tool, lets the user mark phase segments on a timeline and adjust, split or relabel
+them, checks the phases for overlaps and unlabelled frames, and writes CSV label
+files. Each annotations folder carries its own phase set, defined in the GUI, and an
+app-level label library remembers labels and presets across folders; a separate
+review tab replays any video against any labels file for quality control and optional
+correction. This report documents how the application is designed and how it is used,
+as of version~1.6.1; Section~\ref{sec:history} lists what changed in each version.
 
 % ---------------- 1 ----------------
 \section{Purpose and scope}
@@ -60,11 +71,13 @@ bounding boxes.
 
 % ---------------- 2 ----------------
 \section{Environment and how to run}
+\label{sec:env}
 The application runs in its own Conda environment so the GUI packages stay
-self-contained.
+self-contained. The same environment is the one the standalone executable is built
+from (Section~\ref{sec:packaging}).
 
 \begin{lstlisting}[language=bash]
-conda create -n ci-annot python=3.11 -y
+conda create -n ci-annot python=3.12 -y
 conda activate ci-annot
 cd path/to/ci-annotator
 pip install -r requirements.txt      # PySide6 + opencv-python
@@ -82,14 +95,23 @@ can be tested without a display, and is organized into the \code{annotator/}
 package as small single-concern modules (\code{python app.py} is the entry point).
 
 \begin{itemize}
-  \item \code{annotator/widgets/} -- the custom-painted widgets: the Overview
-  timeline bar, the per-phase Tracks view, and the numeric span-editor dialog.
+  \item \code{annotator/widgets/} -- the custom widgets and dialogs: the Overview
+  timeline bar, the per-phase Tracks view, the numeric span editor
+  (\textbf{Edit spans\ldots}), the phase-set editor (\textbf{Labels\ldots}) and the
+  relabel mapping table (\textbf{Merge labels\ldots}).
   \item \code{annotator/window/} -- the main window, assembled from focused mixins
   (\code{ui}, \code{storage}, \code{playback}, \code{editing}, \code{labeling},
   \code{review}, \code{exporting}); all user interaction lives here.
-  \item \code{annotator/core.py} -- pure Python (no Qt/OpenCV): the label taxonomy,
-  converting phase \emph{segments} to per-frame labels, reading/writing the CSV
-  files, and listing videos. This module is unit-tested on its own.
+  \item \code{annotator/core.py} -- pure Python (no Qt/OpenCV): the built-in label
+  list, converting phase \emph{segments} to per-frame labels, reading/writing the CSV
+  files, listing videos, and the overlap, gap and split logic. This module is
+  unit-tested on its own.
+  \item \code{annotator/taxonomy.py} -- the phase set as data (name, colour, order),
+  loaded from and saved to \code{taxonomy.json}; also Qt-free.
+  \item \code{annotator/library.py} -- the app-level label library: a registry of
+  label colours and named presets (Section~\ref{sec:taxonomy}).
+  \item \code{annotator/version.py} -- the single source of the version and build
+  date shown in the window.
   \item \code{assets/} -- logos and images. \textbf{By design, assets live in
   the repository root next to the package} and are resolved relative to it
   (\code{annotator/paths.py}; under PyInstaller they are unpacked beside the frozen
@@ -102,6 +124,7 @@ package as small single-concern modules (\code{python app.py} is the entry point
 
 % ---------------- 4 ----------------
 \section{The graphical interface}
+\label{sec:gui}
 The window is organised as two tabs, each an independent workspace with its own
 video, timeline, playhead, and state: a \textbf{Phase Annotation} tab for
 folder-based labelling and a \textbf{Review} tab that opens any video against any
@@ -109,30 +132,38 @@ labels CSV for quality checking and optional correction
 (Section~\ref{sec:review}). Switching tabs pauses the other tab's playback so only
 one video decodes at a time. Both tabs share the same canvas described below; the
 Review tab simply replaces the folder/videos picker and the export buttons with an
-\textbf{Open video + labels\ldots} entry point (Figure~\ref{fig:review-tab}).
+\textbf{Open video + labels\ldots} entry point and a \emph{show under} picker
+(Figure~\ref{fig:review-tab}). All screenshots in this report use a synthetic demo
+video, never surgical footage.
 
-\begin{figure}[H]
+\begin{figure}[tbp]
   \centering
-  \includegraphics[width=\linewidth]{review_tab_screenshot.png}
-  \caption{The Review tab at launch: an independent canvas whose folder picker is
-  replaced by a single \emph{Open video + labels\ldots} entry point (bottom right).
-  Editing stays disabled until a labels file is opened and \emph{Edit labels} is
-  ticked (Section~\ref{sec:review}).}
-  \label{fig:review-tab}
+  \includegraphics[width=\linewidth]{app_screenshot.png}
+  \caption{The Phase Annotation tab (v1.6.1) on a synthetic demo video: a fully
+  labelled video with the playhead in \emph{Electrode Insertion} --- the phase
+  banner, that phase's note, the coverage statistics, the action log, the Overview
+  timeline, and the two folder lines above the version badge.}
+  \label{fig:screenshot}
 \end{figure}
 
 The canvas within each tab follows the agreed sketch:
 
 \begin{itemize}
   \item \textbf{Top bar} -- institution logos (Vanderbilt University top-left,
-  BAGL lab top-right), a \emph{videos} dropdown (started videos are marked
+  BAGL lab top-right); a \textbf{Folder\ldots} chooser for the video folder;
+  \textbf{Annotations\ldots}, which sets the folder the label CSVs are read from and
+  saved to (it reads \textbf{Annotations*\ldots} while redirected,
+  Section~\ref{sec:workflow}); \textbf{Labels\ldots}, the phase set of that folder
+  (Section~\ref{sec:taxonomy}); a \emph{videos} dropdown (started videos are marked
   \textbullet), \textbf{$\blacktriangleleft$ vid / vid $\blacktriangleright$}
-  buttons, a \textbf{Folder\ldots} chooser, and a ``\textit{n/N} started''
-  progress indicator.
+  buttons, and a ``\textit{n/N} videos started'' progress indicator.
   \item \textbf{Frame view (left)} -- the current frame, scaled to the pane,
-  with the video name, frame count and fps above it. A colour-coded \emph{phase
-  banner} across the top of the frame names the phase at the playhead (or marks it
-  \emph{unlabelled}) as the video plays, for quality checking.
+  with the video name, frame count and fps (at full precision) above it; a video
+  whose declared final frame cannot be displayed is flagged there
+  (Section~\ref{sec:integrity}). A colour-coded \emph{phase banner} across the top
+  of the frame names the phase at the playhead (or marks it \emph{unlabelled}) as
+  the video plays, and a standing red banner warns while cross-phase overlaps remain
+  (Section~\ref{sec:overlap}).
   \item \textbf{Playback (below the view)} -- a $2{\times}2$ pad:
   \textbf{$\blacktriangleleft$ Play} / \textbf{Play $\blacktriangleright$} on top for
   reverse / forward continuous playback, and the single-frame steps
@@ -140,13 +171,15 @@ The canvas within each tab follows the agreed sketch:
   marked by a triangle against a bar) beneath them; a \textbf{$\circlearrowleft$
   Resume} button that jumps back to where annotation left off
   (Section~\ref{sec:workflow}); plus a \emph{step} size, a \emph{phase banner}
-  toggle, the current frame/time, and a frame slider.
-  \item \textbf{Labeling (right)} -- a grid of phase-label buttons; the active
-  label is highlighted. Below it are \textbf{Mark start}, \textbf{Mark end} and
+  toggle, the frame counter (\textit{index~/~last index}, so a complete video ends
+  on \code{899 / 899}) with the time, and a frame slider.
+  \item \textbf{Labeling (right)} -- a grid of phase-label buttons from the
+  annotations folder's phase set; the active label is highlighted. Below it are
+  \textbf{Mark start}, \textbf{Mark end} and
   \textbf{Delete}; an \textbf{annotator} field and a multi-line, scrollable
   \textbf{note} field bound to the phase under the playhead
   (Section~\ref{sec:editing}); a live
-  \textbf{statistics} panel (scrollable); a read-only
+  \textbf{statistics} panel that states coverage exactly; a read-only
   \textbf{log} panel that mirrors \code{logs/<video>.log}; and, on the Phase
   Annotation tab, a row of \textbf{Export (this)} and \textbf{Export (all)}
   buttons (the Review tab shows its \textbf{Open video + labels\ldots} opener and
@@ -157,53 +190,83 @@ The canvas within each tab follows the agreed sketch:
   \emph{Tracks} gives every phase in use its own row (colour chip + name in a left
   gutter), adding a row the first time a phase is marked and scrolling when rows
   outgrow the viewport --- overlapping phases appear as stacked bars, so progress and
-  conflicts are visible per phase. In both views clicking seeks and a segment's start
-  and end can be adjusted by dragging it (Section~\ref{sec:editing}).
+  conflicts are visible per phase (Figure~\ref{fig:tracks}). In both views clicking
+  seeks and a segment's start and end can be adjusted by dragging it
+  (Section~\ref{sec:editing}). Beside the view switch sit \textbf{Merge labels\ldots},
+  \textbf{Split / Retag (X)}, \textbf{Edit spans\ldots} and the \textbf{lock
+  annotations} checkbox.
+  \item \textbf{Folder lines (under the timeline)} -- \emph{new in 1.6.1}. Two lines
+  that always show where the canvas reads from and saves to: on the Phase Annotation
+  tab the video folder, with the annotations folder under it; on the Review tab the
+  reviewed video's folder, with the labels CSV under it (Figure~\ref{fig:folders}).
+  Unlike a status message they never scroll away. A path too long for the window is
+  shortened in the middle, keeping the drive and the folder's own name, and hovering
+  shows it in full.
+  \item \textbf{Status bar} -- transient messages on the left; on the right, in the
+  window's bottom-right corner, the running version and build date (here
+  \code{v1.6.1}~$\cdot$~\code{2026-10-09}), so a screenshot alone says which
+  build was in use.
 \end{itemize}
 
-\begin{figure}[H]
+\begin{figure}[tbp]
   \centering
-  \includegraphics[width=\linewidth]{app_screenshot.png}
-  \caption{The CI Phase Annotator at launch (standalone Windows build), before a
-  video folder is opened: the phase-label grid with \code{annotator} / \code{note}
-  fields on the right, the per-video \code{log} panel beneath them, and the phase
-  timeline along the bottom.}
-  \label{fig:screenshot}
+  \includegraphics[width=\linewidth]{folder_lines_annotate.png}\\[4pt]
+  \includegraphics[width=\linewidth]{folder_lines_review.png}
+  \caption{The folder lines (v1.6.1). Top: the Phase Annotation tab --- the video
+  folder, with the annotations folder under it. Bottom: the Review tab --- the
+  reviewed video's folder, with the labels CSV under it; the status line follows.
+  Both paths start in one column.}
+  \label{fig:folders}
+\end{figure}
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\linewidth]{tracks_view.png}
+  \caption{The Tracks view: one row per phase in use, here scrolled to the row of the
+  phase under the playhead (red line). The timeline tools sit to the right of the
+  view switch.}
+  \label{fig:tracks}
 \end{figure}
 
 % ---------------- 5 ----------------
 \section{Annotation workflow}
 \label{sec:workflow}
 \begin{enumerate}[label=\arabic*.]
-  \item Pick a video from the \emph{videos} dropdown (or step with
-  $\blacktriangleleft$ vid / vid $\blacktriangleright$).
+  \item Open the video folder with \textbf{Folder\ldots}; pick a video from the
+  \emph{videos} dropdown (or step with $\blacktriangleleft$ vid / vid
+  $\blacktriangleright$).
   \item Select a phase with a label button or a number key \code{1}--\code{9}
   (the first nine labels).
   \item Scrub to where the phase begins and press \textbf{S} (\emph{Mark
   start}); scrub to the end and press \textbf{E} (\emph{Mark end}). A coloured
   segment is added to the timeline.
   \item Repeat for each phase. Unlabelled frames stay grey; the statistics panel
-  shows the percentage labelled.
+  states the coverage exactly (for example \code{labeled: 30329/30330} with ``1 frame
+  unlabeled --- G jumps there'') and says \emph{complete} only when every frame
+  carries a label. \textbf{G} jumps to the next unlabelled frame.
   \item Annotations auto-save to \code{annotations/<video>.csv} as you work, so
-  sessions can be paused and resumed.
+  sessions can be paused and resumed. Export the per-frame CSV before moving to
+  the next video.
 \end{enumerate}
 
 By default the CSVs live in \code{annotations/} next to the videos, but the
 \textbf{Annotations\ldots} button redirects both reading and saving to any folder
 --- the way to \emph{revisit an earlier annotation pass without touching the
 original files}. On switching, the tool offers to copy the current CSVs (with
-their per-frame exports, so the exported state carries over) into the new folder
-to continue editing the copies, or to copy nothing for a clean re-annotation;
-either way the original folder is never written again. Files already in the
-chosen folder are never overwritten --- the dialog names them, and those versions
-become the working copies. Copies are atomic and any failure aborts the switch
-outright, and each redirected folder is stamped with the video folder it belongs
-to, so accidentally reusing it for a different set of videos is flagged first.
-Everything follows the active folder --- autosave, the per-frame exports, the
-combined \code{all\_frames\_labels.csv}, the action logs, and the \textbullet\
-started markers --- and the button reads \textbf{Annotations*\ldots} (with the
-full path in its tooltip) while redirected. Choosing a new video folder returns
-to that folder's own default.
+their per-frame exports, so the exported state carries over, and the folder's
+\code{taxonomy.json}) into the new folder to continue editing the copies, or to copy
+nothing for a clean re-annotation; either way the original folder is never written
+again. Files already in the chosen folder are never overwritten --- the dialog names
+them, and those versions become the working copies. Copies are atomic and any failure
+aborts the switch outright, and each redirected folder is stamped with the video
+folder it belongs to, so accidentally reusing it for a different set of videos is
+flagged first. Everything follows the active folder --- autosave, the per-frame
+exports, the combined \code{all\_frames\_labels.csv}, the action logs, the phase set,
+and the \textbullet\ started markers --- and the button reads
+\textbf{Annotations*\ldots} (with the full path in its tooltip) while redirected. The
+folder lines under the timeline show the folders in use at all times, and the switch
+is recorded in the log with the number of CSVs copied. Choosing a new video folder
+returns to that folder's own default.
 
 After scrubbing or watching ahead, the \textbf{$\circlearrowleft$ Resume} button
 (or \textbf{R}) jumps straight back to where annotation left off, pausing
@@ -216,7 +279,7 @@ button reports that annotation already reaches the end.
 
 \begin{table}[H]
   \centering\small
-  \caption{Keyboard shortcuts.}
+  \caption{Keyboard shortcuts (they act on the focused tab).}
   \begin{tabular}{@{}ll@{}}
     \toprule
     \textbf{Key} & \textbf{Action} \\ \midrule
@@ -226,8 +289,12 @@ button reports that annotation already reaches the end.
     \code{1}--\code{9} & select one of the first nine labels \\
     \code{S} / \code{E} & mark segment start / end \\
     \code{R} & resume: jump to the pending start, else after the last phase \\
+    \code{G} & jump to the next unlabelled frame (wraps to the start) \\
+    \code{X} / \code{Shift+X} & split the phase at the playhead: give the tail / the head to another phase \\
+    \code{Ctrl+Z} & undo the last edit (one level) \\
     \code{Del} / \code{Backspace} & delete the segment under the playhead \\
     click timeline & seek to that position \\
+    right-click a span & relabel it, or split it at the playhead \\
     drag segment edge / body & resize / move the phase span \\ \bottomrule
   \end{tabular}
 \end{table}
@@ -235,8 +302,8 @@ button reports that annotation already reaches the end.
 % ---------------- editing / QC / review ----------------
 \section{Editing, quality checks, and review}
 \label{sec:editing}
-Beyond marking new segments, the tool can correct them, check them for overlaps,
-and replay them for review.
+Beyond marking new segments, the tool can correct them, check them for overlaps and
+gaps, and replay them for review.
 
 \subsection{Adjusting segments on the timeline}
 A phase span can be corrected in place rather than deleted and re-marked. Near a
@@ -260,9 +327,10 @@ in pieces yields a single row (any notes are joined). Dragging a span across one
 export (Section~\ref{sec:overlap}).
 
 A span given the wrong phase can be \emph{reassigned} outright: right-clicking it, in
-either view, opens a menu of the defined labels (colour swatches, current label
-checked), and picking another relabels the span in place --- logged, auto-saved, and
-merged with any same-phase neighbour it now touches.
+either view, opens a menu of the phases (colour swatches, current phase checked) ---
+together with the split entries of Section~\ref{sec:split} --- and picking another
+relabels the span in place: logged, auto-saved, and merged with any same-phase
+neighbour it now touches.
 
 When a correction is more surgical than dragging allows --- for instance trimming a
 few-frame cross-phase overlap that is almost impossible to grab on a long, densely
@@ -286,10 +354,45 @@ meaning); they live only in the segment CSV.
 
 A \textbf{lock annotations} checkbox beside the
 timeline, \emph{on by default}, disables dragging altogether --- clicking still seeks,
-marking still works, and right-click relabelling and the \textbf{Edit spans} table stay
-available (deliberate actions, not something a stray mouse move can trigger) --- so a
-phase cannot be nudged by accident during routine work; unticking it re-enables
-drag-editing.
+marking still works, and relabelling, splitting, \textbf{Merge labels\ldots} and the
+\textbf{Edit spans} table stay available (deliberate actions, not something a stray
+mouse move can trigger) --- so a phase cannot be nudged by accident during routine
+work; unticking it re-enables drag-editing.
+
+\subsection{Splitting a phase at the playhead}
+\label{sec:split}
+Long spans are often right except for their tail: a real Mastoidectomy runs for some
+16{,}700 frames, and the annotator may realise mid-review that its last stretch belongs
+to another phase. Pressing \textbf{X} (or \textbf{Split / Retag (X)}, or the
+right-click menu) gives the frames from the playhead to the end of the span under it
+to another phase; \textbf{Shift+X} gives the frames \emph{before} the playhead instead.
+A colour-chipped phase menu opens preselected on the active label, so the whole
+gesture is \textbf{X}, \textbf{Return} (Figure~\ref{fig:split}). The cut lands on the
+\emph{playhead}, not on the click: a 30{,}000-frame video maps about 21 frames to one
+timeline pixel, and this boundary is the annotation product.
+
+With a \emph{Mark start} open inside the span, \textbf{X} retags just the marked range
+and leaves the host phase on both sides --- carving a short interruption out of the
+middle without the overlap that \textbf{S}\ldots\textbf{E} would create. There is
+deliberately no bare split: two halves with the same label would merge straight back
+into one, so a same-phase split is refused with an explanation rather than silently
+doing nothing.
+
+\textbf{Ctrl+Z} undoes the last edit --- a split, relabel, drag, \emph{Mark end},
+\emph{Delete}, \textbf{Edit spans} or \textbf{Merge labels} --- including any open
+\emph{Mark start}. It is one level deep, and it exists because ``relabel it back'' is
+not an undo: a split whose new piece touches a same-label neighbour merges into it,
+and relabelling that back would swallow the neighbour whole.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=0.5\linewidth]{split_menu.png}
+  \caption{\textbf{Split / Retag (X)}: frames 540--619 of \emph{Electrode
+  Insertion} become the phase picked here. The span's own phase is disabled (both
+  pieces would merge back) and the highlighted row is the one \textbf{Return}
+  picks.}
+  \label{fig:split}
+\end{figure}
 
 \subsection{Overlap check before export}
 \label{sec:overlap}
@@ -315,25 +418,68 @@ a knowing override was indistinguishable from a clean file: the per-frame export
 resolves each contested frame by paint order (Section~\ref{sec:model}) and records
 nothing about the conflict.
 
+\subsection{Frame coverage and timing}
+\label{sec:integrity}
+An audit once found 364 unlabelled frames across 17 of 24 annotated videos, 16 of
+which the statistics panel had reported as ``100.0\%'' labelled. Coverage is therefore
+never rounded up: the panel shows the exact count and shortfall and says
+\emph{complete} only when every frame carries a label. \textbf{G} seeks to the first
+unlabelled frame at or after the playhead (wrapping to the start) and reports the
+gap's range and how many gaps remain --- leftover tails a few frames short of the end
+are a keypress to find. Exporting a video with unlabelled frames lists its gaps and
+asks \emph{Export anyway} / \emph{Cancel}, as overlaps do (an empty frame would leave
+an empty label in the per-frame CSV); \textbf{Export (all)} reports per-video totals.
+
+At open, one probe seek to the declared final frame checks the container's timing. If
+that frame cannot be displayed --- a misdeclared rate or variable timestamps --- the
+title line, the status bar and the log say so before annotation starts, instead of the
+video failing quietly near its end. Frame rates are shown at full precision (29.9721,
+not 29.97), because the dataset's declared rates span 29.9700--30.001 and two decimals
+hid exactly the variation behind a frame-index drift.
+
 \subsection{The Review tab}
 \label{sec:review}
 The \textbf{Review} tab plays any video against any labels file for visual
 verification, opened with its \textbf{Open video + labels\ldots} button. The labels
 file may be the segment CSV or the per-frame CSV below; the tool detects which from
 its columns. The reviewed document is marked by a \code{[REVIEW]} prefix on the
-video-name line; while it is active, the phase banner reports the current phase as
+video-name line, and the folder lines show the reviewed video's folder and the labels
+CSV; while it is active, the phase banner reports the current phase as
 the video plays. Review opens \emph{read-only} by default, so a quality check cannot
 alter the labels by accident.
 
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=\linewidth]{review_tab_screenshot.png}
+  \caption{The Review tab: a model's per-frame CSV (\code{S01\_L\_01\_pred.csv},
+  kept apart from the videos) opened against the video and shown under its own three
+  labels. Editing stays off until \emph{Edit labels} is ticked; the folder lines show
+  where the video and the CSV come from.}
+  \label{fig:review-tab}
+\end{figure}
+
+What a labels file is \emph{shown under} --- the names and colours of its buttons and
+timeline --- is resolved in order: the \code{taxonomy.json} beside the CSV; else a
+set derived from the CSV's own labels in order of first appearance, coloured from the
+label library (a name never seen before gets its own palette colour, never grey: in
+review every phase must be visible, a model's \code{0/1/2} included); else the
+built-in phases. The \textbf{show under} picker switches between these and every
+saved preset. Under a set the CSV does not fully match, every label outside it paints
+grey, is marked \emph{(not in taxonomy)} in the statistics and gets its own Tracks
+row, and the status bar names them --- the check for whether a video has been fully
+folded into a new phase set.
+
 To correct a mistake found during review, ticking \textbf{Edit labels} unlocks the full
-editing toolset (relabel, drag, the numeric span editor, mark/delete, notes) on the
-reviewed data, held in memory. \textbf{Save to CSV} then writes the edits back to the
+editing toolset (relabel, split, drag, the numeric span editor, mark/delete, notes) on
+the reviewed data, held in memory. \textbf{Save to CSV} then writes the edits back to the
 opened file \emph{in its original schema} --- a segment CSV round-trips as segments (with
 notes), a per-frame CSV as \code{frame,time\_s,label} --- after the cross-phase overlap
-check and an overwrite confirmation; \textbf{Save as\ldots} writes to a new file instead.
-A multi-video export (one carrying a \code{video} column) cannot be round-tripped per
-video and so is refused. Opening another video, or closing the app, with unsaved edits
-prompts first. Because the Review tab is independent of the Phase Annotation tab, a
+check and an overwrite confirmation; \textbf{Save as\ldots} writes to a new file instead,
+which then becomes the open document. A multi-video export (one carrying a \code{video}
+column) cannot be round-tripped per video and so is refused. With editing on,
+\textbf{Labels\ldots} writes a \code{taxonomy.json} beside the reviewed CSV; read-only
+review never writes anything. Opening another video, or closing the app, with unsaved
+edits prompts first. Because the Review tab is independent of the Phase Annotation tab, a
 video can be reviewed without disturbing an annotation session in progress.
 
 The two tabs may even hold the \emph{same} annotations CSV --- reviewing the very video
@@ -344,16 +490,68 @@ the file after the review copy was read, \textbf{Save to CSV} warns that the fil
 changed underneath before overwriting.
 
 % ---------------- 6 ----------------
-\section{Phase taxonomy}
-The default labels follow the PI-agreed taxonomy and are configured in one place
-(the \code{LABELS} list in \code{annotator/core.py}), so names, colours and order can be
-edited without touching the GUI. The list order sets the button layout and the
-number-key shortcuts: only the first nine labels get a \code{1}--\code{9} hotkey,
-so \code{Unknown}, \code{Hand Occlusion}, \code{Blurry} and \code{Junk} are selected by clicking.
+\section{Phase taxonomy and the label library}
+\label{sec:taxonomy}
+The phases offered are data, not code: each annotations folder can carry a
+\code{taxonomy.json} defining its labels --- name, colour and order. A folder without
+one uses the built-in phases below, so existing folders work unchanged. Because the
+file lives with the CSVs, one video folder can hold a 13-label pass in
+\code{annotations/} and a 3-phase pass in a redirected folder side by side, and
+switching folders switches the buttons. \textbf{Labels\ldots} edits the set: add,
+remove, reorder and recolour (button text flips black or white by luminance), with
+the number of videos and frames using each phase shown alongside; hotkeys
+\code{1}--\code{9} follow the order (Figure~\ref{fig:labels}). There is deliberately
+no rename --- add the new phase and fold the old one into it with \textbf{Merge
+labels\ldots}, so one code path changes what spans are called. Removing a phase that
+is in use asks first and keeps its spans.
 
-\begin{table}[H]
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=0.7\linewidth]{labels_dialog.png}
+  \caption{\textbf{Labels\ldots} defining a coarse three-phase set for an annotations
+  folder. \emph{Presets (app-wide)} loads or saves a named set from the label library;
+  \emph{Open folder} shows where the library lives.}
+  \label{fig:labels}
+\end{figure}
+
+\textbf{Merge labels\ldots} moves an existing pass to a new set, one video at a time:
+a table maps every phase present in the video to the phase it becomes; one
+\textbf{Apply} relabels all rows and folds touching same-phase spans, and one
+\textbf{Ctrl+Z} undoes it. The mapping is remembered, so the next video's table
+opens pre-filled (Figure~\ref{fig:merge}). Labels outside the current set never
+disappear: they stay grey on the timeline, keep their own Tracks row, are listed and
+marked in the statistics, and remain valid relabel targets until they are folded in.
+
+\begin{figure}[tbp]
+  \centering
+  \includegraphics[width=0.7\linewidth]{merge_dialog.png}
+  \caption{\textbf{Merge labels\ldots} folding a video's 13-label pass into the
+  three coarse phases. The status line lists every change before \textbf{Apply}.}
+  \label{fig:merge}
+\end{figure}
+
+An app-level \textbf{label library} remembers labels across folders: a registry of
+every label ever saved (name $\rightarrow$ colour), so the same phase keeps the same
+colour everywhere and \textbf{Labels\ldots} autocompletes names; and named
+\emph{presets} (for example ``CI 3-phase''), each stored as a \code{taxonomy.json},
+loadable into any folder with one click and moved between machines by copying one
+file. It lives in \code{library/} beside the app --- next to \code{app.py} in a
+checkout, next to the \code{.exe} in a build --- falls back to the operating system's
+app-data folder only when that spot is read-only, and the
+\code{CI\_ANNOTATOR\_DATA\_DIR} variable overrides both. The folder's own
+\code{taxonomy.json} stays authoritative; the library is memory and reuse, never a
+silent override, and it never blocks annotation (an unwritable library degrades to
+an in-memory one with a single warning).
+
+The \textbf{built-in phases} follow the PI-agreed taxonomy and are configured in one
+place (the \code{LABELS} list in \code{annotator/core.py}). The list order sets the
+button layout and the number-key shortcuts: only the first nine labels get a
+\code{1}--\code{9} hotkey, so \code{Unknown}, \code{Hand Occlusion}, \code{Blurry} and
+\code{Junk} are selected by clicking.
+
+\begin{table}[tbp]
   \centering\small
-  \caption{Default phase labels.}
+  \caption{Built-in phase labels (used when a folder has no \code{taxonomy.json}).}
   \begin{tabular}{@{}r l p{0.60\linewidth}@{}}
     \toprule
     \textbf{\#} & \textbf{Label} & \textbf{Meaning} \\ \midrule
@@ -404,14 +602,32 @@ frame,time_s,label
 column covering every video there. Either export may also leave a plain-text
 \code{<video>\_overlaps.txt} beside the CSVs: the record of an \emph{Export anyway}
 override (Section~\ref{sec:overlap}), removed again by the next clean export. Both
-exports first run the overlap check of
-Section~\ref{sec:overlap}; review mode (Section~\ref{sec:review}) reads either the
-segment CSV or the per-frame CSV, detecting the schema from its columns.
+exports first run the overlap and coverage checks of
+Sections~\ref{sec:overlap}--\ref{sec:integrity}; review mode
+(Section~\ref{sec:review}) reads either the segment CSV or the per-frame CSV,
+detecting the schema from its columns.
+
+\noindent An annotations folder may also hold its phase set, \code{taxonomy.json}
+(Section~\ref{sec:taxonomy}) --- here the coarse set of Figure~\ref{fig:labels} --- and,
+when it is a redirected folder, a \code{.annot\_source} file naming the video folder it
+belongs to.
+
+\begin{lstlisting}
+{"version": 1, "labels": [
+  {"name": "pre-insertion",  "color": "#A8A8A8"},
+  {"name": "insertion",      "color": "#FF3D9A"},
+  {"name": "post-insertion", "color": "#9A9400"}]}
+\end{lstlisting}
+
+\noindent The label library keeps \code{library/\allowbreak labels.json} (the
+registry, name $\rightarrow$ colour) and one
+\code{library/\allowbreak presets/\allowbreak <name>.json} per preset, each a
+\code{taxonomy.json} with a display name.
 
 \noindent Separately, every labelling action --- mark start/end, delete, drag edit,
-relabel, table span edit, label change, video open, and export --- is appended to a timestamped
-\code{logs/<video>.log} and mirrored in the GUI log panel, so a session can be
-audited after the fact.
+relabel, split, merge, table span edit, label change, annotations-folder switch, video
+open, and export --- is appended to a timestamped \code{logs/<video>.log} and mirrored
+in the GUI log panel, so a session can be audited after the fact.
 
 % ---------------- 8 ----------------
 \section{Implementation notes}
@@ -433,6 +649,10 @@ audited after the fact.
   at an interval derived from the video's fps; a direction flag lets the one timer
   drive forward (\textbf{Play $\blacktriangleright$}) or reverse
   (\textbf{$\blacktriangleleft$ Play}) playback, stopping at either end of the stream.
+  \item \textbf{Phase sets.} The taxonomy belongs to each canvas, loaded from the
+  annotations folder (or resolved for the reviewed CSV), so the two tabs can show
+  different sets; buttons, hotkeys, timeline colours and statistics are rebuilt
+  whenever it changes.
   \item \textbf{Persistence.} Segments are written on every change and on video
   switch or window close. Writes are keyed to the \emph{loaded} video, not the
   current dropdown selection, so switching or closing never saves one video's
@@ -449,31 +669,94 @@ audited after the fact.
   stream. A malformed row in an annotation CSV is skipped rather than aborting the
   load, and the coverage statistics count each frame once so overlaps cannot push
   the total past 100\%.
-  \item \textbf{Testability.} All non-GUI logic lives in \code{annotator/core.py} and is
-  covered by unit tests (segment$\leftrightarrow$per-frame expansion with correct
-  boundaries, CSV round-trip, video listing, overlap detection, and labels-CSV
-  schema detection). A separate headless harness drives the real widget off-screen
-  to exercise the interaction and persistence paths, including video switching,
-  drag edits, the overlap gate, the banner, and review mode, so these regressions
-  are caught without a display.
+  \item \textbf{Folders and version on screen.} The folder lines are two labels that
+  shorten a long path in the middle and never widen the window; the status bar sits
+  directly beneath them, so the window still fits the laptop height budget that the
+  tests enforce. The version comes from \code{annotator/version.py} and sits in the
+  status bar's bottom-right corner, where messages cannot displace it.
+  \item \textbf{Testability.} All non-GUI logic lives in
+  \code{annotator/\allowbreak core.py} and \code{annotator/\allowbreak taxonomy.py}
+  and is covered by unit tests (segment$\leftrightarrow$per-frame expansion with
+  correct boundaries, CSV round-trip, video listing, overlap and gap detection,
+  splitting, and labels-CSV schema detection). Seventeen headless suites under
+  \code{tests/} drive the real widgets off-screen
+  (\code{QT\_QPA\_PLATFORM=\allowbreak offscreen}) to exercise the interaction and persistence
+  paths --- video switching, drag edits, splits and undo, the overlap and coverage
+  gates, the banners, the annotations-folder redirect, the phase sets and library,
+  review mode, the two tabs and the folder lines --- so regressions are caught
+  without a display. Run any of them with \code{python tests/<suite>.py}.
   \item \textbf{Assets.} The logo and images are resolved relative to
   \code{APP\_DIR}; the logo is also used as the window icon.
 \end{itemize}
 
 % ---------------- packaging ----------------
 \section{Packaging as a standalone executable}
-For lab members without a Python environment, the annotator can be built into a
-single Windows executable with PyInstaller. The build is declared in
-\code{ci-annotator.spec} (one-file, windowed, with the \code{assets/} folder and
-a \code{logo.ico} icon bundled in); when frozen, the app loads its assets from the
-PyInstaller bundle rather than from \code{APP\_DIR}. One command produces it:
+\label{sec:packaging}
+For lab members without a Python environment, the annotator is built into a single
+executable with PyInstaller. The build is declared in \code{ci-annotator.spec}
+(one-file, windowed, with the \code{assets/} folder and a \code{logo.ico} icon
+bundled in); when frozen, the app loads its assets from the PyInstaller bundle rather
+than from \code{APP\_DIR}. The build is only reliable from the clean, pip-only
+environment of Section~\ref{sec:env}, \emph{activated}, with a clean cache:
 
 \begin{lstlisting}[language=bash]
-pip install pyinstaller
-pyinstaller ci-annotator.spec      # -> dist/CI-Phase-Annotator.exe
+conda activate ci-annot
+pip install -r requirements.txt pyinstaller   # once, and after requirements change
+pyinstaller --clean ci-annotator.spec         # -> dist/CI-Phase-Annotator.exe
 \end{lstlisting}
 
-\noindent The resulting \code{CI-Phase-Annotator.exe} launches the interface in
+\noindent Each part of that matters:
+\begin{itemize}
+  \item \textbf{The dedicated environment, not a data-science one.} A Conda
+  environment built around PyTorch or similar usually carries Conda's MKL build of
+  numpy, often layered over a pip install. \code{python app.py} runs there, because
+  Conda's Python finds MKL at run time, but PyInstaller cannot follow numpy's BLAS
+  forwarders into MKL (\code{libcblas.dll} $\rightarrow$ \code{mkl\_rt.*.dll}) nor
+  the MKL libraries that load at run time, so the executable dies at start-up. The pip
+  wheel of numpy carries its own OpenBLAS, which bundles cleanly and keeps hundreds of
+  megabytes of MKL out of the build.
+  \item \textbf{\code{--clean}.} PyInstaller reuses the analysis cached in
+  \code{build/} until the code or the spec changes; installing a package does
+  \emph{not} invalidate it, so a build first run before a package was installed keeps
+  producing an executable without it.
+  \item \textbf{Activated, not just its interpreter.} Conda's Python finds some DLLs
+  (\code{ffi.dll} for \code{ctypes}, for example) in the environment's
+  \code{Library\symbol{92}bin}, which is on \code{PATH} only once the environment
+  is activated.
+  \item \textbf{The app closed.} Windows locks a running executable, so the final
+  build step cannot replace it.
+  \item \textbf{Then check it.} Launch the result and confirm the \emph{CI Phase
+  Annotator} window opens. A healthy build log has no \code{could not resolve}
+  warnings, and \code{build/\allowbreak ci-annotator/\allowbreak warn-ci-annotator.txt}
+  lists no \code{missing module named PySide6} (nor \code{numpy}, \code{cv2}).
+\end{itemize}
+
+\begin{table}[H]
+  \centering\small
+  \caption{What a broken build looks like.}
+  \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.36\linewidth}
+                  >{\raggedright\arraybackslash}p{0.30\linewidth}
+                  >{\raggedright\arraybackslash}p{0.26\linewidth}@{}}
+    \toprule
+    \textbf{Symptom} & \textbf{Cause} & \textbf{Fix} \\ \midrule
+    the executable reports \emph{Unhandled exception in script}:
+    \code{No module named 'PySide6'} &
+    a stale \code{build/} cache from before PySide6 was installed, or an environment
+    without it & \code{pyinstaller --clean} in \code{ci-annot} \\
+    \ldots\ \code{DLL load failed while importing \_multiarray\_umath} &
+    numpy is Conda's MKL build & build in the pip-only \code{ci-annot} \\
+    the build ends with \code{PermissionError: [WinError 5] Access is denied} on the
+    executable & the old executable is still running & close it and build again \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\noindent All three happened in October 2026: an executable built from a PyTorch
+environment first failed with the missing PySide6 and, once rebuilt cleanly, with the
+numpy DLL error; built from \code{ci-annot}, the same code produced a working
+100\,MB executable. PyInstaller is not a cross-compiler --- build on the operating
+system (and, for Macs, the chip) being targeted; README~\S4 has the macOS notes. The
+resulting \code{CI-Phase-Annotator.exe} launches the interface in
 Figure~\ref{fig:screenshot} with no Python install required.
 
 % ---------------- 9 ----------------
@@ -484,9 +767,141 @@ Figure~\ref{fig:screenshot} with no Python install required.
   \item Same-phase spans that touch or overlap are merged automatically; a
   \emph{cross-phase} overlap is flagged at export rather than resolved, leaving the
   final call to the annotator.
-  \item Planned: an undo stack; an inter-rater merge/agreement ($\kappa$) view for
-  the two-rater protocol; and, for the \code{Electrode Insertion} phase, tool-tracking
-  annotation (bounding box / tip keypoint) to support the AR sub-phase.
+  \item Undo is one level deep (\textbf{Ctrl+Z}); a full undo stack is planned.
+  \item Planned: an inter-rater merge/agreement ($\kappa$) view for the two-rater
+  protocol; and, for the \code{Electrode Insertion} phase, tool-tracking annotation
+  (bounding box / tip keypoint) to support the AR sub-phase.
+\end{itemize}
+
+% ---------------- 10 ----------------
+\section{Version history}
+\label{sec:history}
+Each release is a git tag on \code{main}; \code{CHANGELOG.md} in the repository has
+the full notes, including the reasoning behind each change. Newest first:
+
+\version{1.6.1}{9 October 2026}
+\begin{itemize}
+  \item The open folders stay on screen: two lines under the timeline show the video
+  folder with the annotations folder under it (Review: the reviewed video's folder
+  with its labels CSV). Long paths are shortened in the middle; hover for the full
+  path.
+  \item Choosing an annotations folder no longer echoes its path in the status bar;
+  the log still records the switch and the CSVs copied.
+  \item \textbf{Merge labels\ldots} no longer grows wider than the screen: its list
+  of changes wraps.
+  \item A clean build of the standalone app is documented
+  (Section~\ref{sec:packaging}), and this report covers every release, with new
+  screenshots from a synthetic demo video.
+\end{itemize}
+
+\version{1.6.0}{27 August 2026}
+\begin{itemize}
+  \item Label library: a registry of every saved label (name $\rightarrow$ colour) and
+  named presets, kept in \code{library/} beside the app; \textbf{Labels\ldots} gains
+  \emph{Load preset}, \emph{Save as preset\ldots} and \emph{Open folder}.
+  \item Review resolves what to show a CSV under --- the \code{taxonomy.json} beside
+  it, else a set derived from its own labels (never grey), else the built-in phases
+  --- and a \emph{show under} picker switches between these and every preset, marking
+  labels outside the chosen set.
+  \item In editable review, \textbf{Labels\ldots} writes a \code{taxonomy.json} beside
+  the reviewed CSV.
+\end{itemize}
+
+\version{1.5.0}{27 August 2026}
+\begin{itemize}
+  \item \textbf{Labels\ldots}: an editable phase set per annotations folder
+  (\code{taxonomy.json}) --- add, remove, reorder, recolour; hotkeys follow the order;
+  no rename by design. \textbf{Annotations\ldots} copies the set along with the CSVs.
+  \item \textbf{Merge labels\ldots}: a per-video mapping table applied in one step and
+  undone with one \textbf{Ctrl+Z}; the mapping is remembered for the next video.
+  \item Labels outside the current set never disappear (grey on the timeline, their
+  own Tracks row, marked in the statistics, still valid relabel and split targets).
+  \item The phase set belongs to each canvas, so the Review tab can show a CSV under a
+  different set from the Phase Annotation tab.
+\end{itemize}
+
+\version{1.4.0}{27 August 2026}
+\begin{itemize}
+  \item Split at the playhead: \textbf{X} gives the tail of a span to another phase,
+  \textbf{Shift+X} the head, also from the right-click menu; the cut lands on the
+  playhead.
+  \item Carve a phase out of the middle: \textbf{S}\ldots\textbf{X} retags just the
+  marked range.
+  \item One-level undo (\textbf{Ctrl+Z}) for split, relabel, drag, \emph{Mark end},
+  \emph{Delete} and \textbf{Edit spans}.
+  \item Fixed: edits made in the Review tab are logged again; a legacy phase can be
+  restored by relabel; the relabel menu no longer opens over a running video.
+\end{itemize}
+
+\version{1.3.1}{12 August 2026}
+\begin{itemize}
+  \item The frame counter shows \textit{index~/~last index}, so a complete video ends
+  on matching numbers and a video one frame short is visible.
+\end{itemize}
+
+\version{1.3.0}{12 August 2026}
+\begin{itemize}
+  \item \textbf{G} jumps to the next unlabelled frame.
+  \item Export gate on unlabelled frames (the gaps are listed; \emph{Export anyway} /
+  \emph{Cancel}); \textbf{Export (all)} reports per-video totals.
+  \item Timing check at open: a final frame that cannot be displayed is reported in
+  the title line, the status bar and the log.
+  \item The coverage statistic can no longer round up to 100\%; fps is shown at full
+  precision.
+  \item The version badge moved off the video to the window's bottom-right corner.
+\end{itemize}
+
+\version{1.2.3}{8 August 2026}
+\begin{itemize}
+  \item The running version is shown in the window.
+  \item The decode retry of 1.2.2 is reverted: a failed read reports the frame
+  unavailable and leaves the playhead where it was.
+\end{itemize}
+
+\version{1.2.2}{7 August 2026 \textbullet\ reverted in 1.2.3}
+\begin{itemize}
+  \item A failed decode reopened the video and retried the frame once before
+  declaring it unavailable.
+\end{itemize}
+
+\version{1.2.1}{7 August 2026}
+\begin{itemize}
+  \item An overlap override is remembered: a \code{<video>\_overlaps.txt} sidecar and
+  a standing red banner on the video, in either tab. The Review tab's \emph{Save
+  anyway} writes the same record, a redirect carries it along, and \textbf{Export
+  (all)} never retracts a record it did not resolve.
+\end{itemize}
+
+\version{1.2}{29 July 2026}
+\begin{itemize}
+  \item Redirectable annotations folder (\textbf{Annotations\ldots}): copy the current
+  CSVs across or start clean; existing files are never overwritten, copies are atomic,
+  and each redirected folder is stamped with its video folder.
+  \item The headless test suites live in the repository (\code{tests/}).
+  \item Fixed: \textbf{Export (this)} exported the video selected in the dropdown
+  rather than the one actually loaded.
+\end{itemize}
+
+\version{1.1}{13 July 2026}
+\begin{itemize}
+  \item Tabbed workspace: \textbf{Phase Annotation} and \textbf{Review} tabs, each an
+  independent canvas; shortcuts act on the focused tab, switching tabs pauses the
+  other, and unsaved review edits can veto closing.
+  \item \code{Space} always pauses, in either direction.
+  \item Fixed: the two tabs stay coherent when they hold the same CSV; keyboard focus
+  no longer parks on the tab bar; the right logo sits flush right on the Review tab.
+\end{itemize}
+
+\version{1.0}{11 July 2026}
+\begin{itemize}
+  \item First tagged release: the complete single-window tool --- a video-folder
+  browser with progress markers; \textbf{S}/\textbf{E} marking with \code{1}--\code{9}
+  hotkeys over the 13 built-in phases; autosave and a per-video action log; the
+  Overview and Tracks timelines; forward/reverse playback, frame steps and the phase
+  banner; drag edits with snap-to-touch; right-click relabel; \textbf{Edit
+  spans\ldots}; \textbf{Resume}; per-phase notes; the annotation lock; review with
+  \emph{Edit labels} and schema-preserving save-back; per-frame export gated by the
+  overlap check; the \code{annotator/} package; and the PyInstaller spec.
 \end{itemize}
 
 % ---------------- appendix ----------------
@@ -497,17 +912,26 @@ ci-annotator/
   core.py                 # shim -> annotator/core.py
   annotator/              # the implementation package
     __main__.py           # python -m annotator
-    core.py               # pure logic (tested): labels, segments <-> per-frame, CSV I/O
-    paths.py              # asset locations (frozen-aware)
-    widgets/              # timeline.py, track_timeline.py, segment_editor.py
+    core.py               # pure logic (tested): labels, segments <-> frames, CSV I/O
+    taxonomy.py           # the phase set as data: <annotations folder>/taxonomy.json
+    library.py            # the label library: registry + presets
+    paths.py              # asset and library locations (frozen-aware)
+    version.py            # version + build date, shown bottom-right
+    widgets/              # timeline.py, track_timeline.py, segment_editor.py,
+                          #   label_editor.py, merge_dialog.py
     window/               # Annotator = mixins: ui, storage, playback, editing,
                           #   labeling, review, exporting
+  tests/                  # headless suites (offscreen Qt): python tests/<suite>.py
+  ci-annotator.spec       # PyInstaller build (see "Packaging" above)
   requirements.txt        # PySide6 + opencv-python
-  README.md
-  assets/
-    logo.png              # logo + images live next to the package
-  annotations/            # created at run time: <video>.csv, <video>_frames.csv
-  logs/                   # created at run time: <video>.log, _export.log
+  README.md, CHANGELOG.md
+  assets/                 # logos and icons, bundled into the build
+  library/                # created on the first save: labels.json, presets/*.json
+
+<video folder>/           # created at run time
+  annotations/            # <video>.csv, <video>_frames.csv, taxonomy.json,
+                          #   <video>_overlaps.txt
+  logs/                   # <video>.log, _export.log
   all_frames_labels.csv   # written by Export (all)
 \end{lstlisting}
 
