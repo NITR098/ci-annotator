@@ -11,6 +11,8 @@ env/
 # ---- Editors / IDEs ----
 .vscode/
 .idea/
+.claude/
+.codex/
 
 
 # ---- OS ----
