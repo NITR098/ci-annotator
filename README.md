@@ -200,3 +200,13 @@ led by [Dr. Jack H. Noble](https://www.vanderbilt.edu/vise/people/jack-noble/) a
 
 For questions or feedback, reach out to the author at
 [ehsan.khodapanah.aghdam@vanderbilt.edu](mailto:ehsan.khodapanah.aghdam@vanderbilt.edu).
+
+## 6. License
+
+Copyright (c) 2026 Ehsan Khodapanah Aghdam.
+
+CI Phase Annotator is released under the
+[PolyForm Noncommercial License 1.0.0](LICENSE). You may use, modify and share it
+for any noncommercial purpose, including research and teaching. Commercial use is
+not permitted under this license; for a commercial license, contact the author at
+the address above.
